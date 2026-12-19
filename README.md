@@ -160,27 +160,85 @@ sudo appcenter-cli start moogo
 
 ### 环境要求
 
-- [fnpack](https://developer.fnnas.com/docs/cli/fnpack/) — FPK 打包工具
+- [fnpack](https://developer.fnnas.com/docs/cli/fnpack/) — FPK 打包工具（见下方安装步骤）
 - Python 3（开发用，飞牛设备自带 3.11）
 
-### 打包
+### 安装 fnpack
+
+fnpack 是飞牛官方打包工具，支持 Windows / Linux / macOS。
+
+**Windows：**
+
+1. 下载 [fnpack-1.3.4-windows-amd64](https://static2.fnnas.com/fnpack/fnpack-1.3.4-windows-amd64)
+2. 重命名为 `fnpack.exe`，放到项目根目录或加入系统 PATH
+3. 验证：在命令行执行 `fnpack.exe --help`
+
+**Linux / macOS：**
+
+```bash
+# 下载对应架构的二进制（以 Linux x86 为例）
+curl -fsSL -o fnpack https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64
+chmod +x fnpack
+sudo mv fnpack /usr/local/bin/fnpack
+fnpack --help
+```
+
+> macOS 首次运行如被系统拦截，到「系统设置 → 隐私与安全性」点击「仍要打开」。
+
+### 本地打包
+
+在项目根目录执行：
 
 ```bash
 cd moogo
+
+# 确保生命周期脚本有执行权限（Linux / macOS 需要，Windows 跳过）
+chmod +x cmd/* wizard/*
+
+# 打包（本地调试用无签名包，不能上架飞牛应用中心）
 fnpack build --nosign
 ```
 
-生成 `moogo.fpk`，可重命名为 `moogo-版本号.fpk`。
+打包成功后会在项目根目录生成 `moogo.fpk`，可重命名为带版本号的文件：
 
-### 本地测试
+```bash
+# Linux / macOS
+mv moogo.fpk moogo-1.0.1.fpk
+
+# Windows PowerShell
+Rename-Item moogo.fpk moogo-1.0.1.fpk
+```
+
+> 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
+
+### GitHub Actions 自动打包
+
+项目已配置 GitHub Actions（`.github/workflows/build-fpk.yml`），支持两种触发方式：
+
+- **打 Tag 自动打包**：推送 `v1.0.1` 格式的 tag，自动打包并发布 GitHub Release
+- **手动触发**：在 GitHub 仓库 → Actions → Build FPK → Run workflow
+
+打包前会自动校验 tag 版本与 `manifest` 中的 `version` 是否一致，不一致会报错终止。
+
+```bash
+# 打 tag 触发自动打包（确保 manifest 中 version 与 tag 一致）
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+### 安装到飞牛设备
 
 ```bash
 # 传到飞牛设备
-scp moogo.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.0.1.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo.fpk
+
+# 安装并启动
+sudo appcenter-cli install-fpk /tmp/moogo-1.0.1.fpk
 sudo appcenter-cli start moogo
 ```
+
+也可以通过飞牛桌面操作：应用中心 → 右上角「手动安装」→ 选择 FPK 文件 → 按向导配置端口和安全入口。
 
 ### 持久化数据
 

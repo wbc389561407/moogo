@@ -240,6 +240,8 @@
         <label>端口</label><input id="edit-port" type="number" placeholder="如 8080">
       </div>
       <label>名称</label><input id="edit-name" type="text">
+      <label>访问地址列表（每行一个，点击卡片时自动探测最快的）</label>
+      <textarea id="edit-endpoints" rows="4" style="width:100%;padding:8px 12px;border:1px solid var(--border);border-radius:var(--r-sm);font-size:13px;outline:none;resize:vertical;font-family:monospace" placeholder="http://192.168.1.100:8080&#10;https://nas.example.com&#10;http://10.0.0.5:8080"></textarea>
       <label>点击次数</label><input id="edit-clicks" type="number">
       <label>备注</label><input id="edit-remark" type="text" placeholder="可选">
       <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="edit-visible"> 显示在导航页</label>
@@ -506,6 +508,9 @@
       document.getElementById('edit-clicks').value = item.click_count || 0;
       document.getElementById('edit-remark').value = item.remark || '';
       document.getElementById('edit-visible').checked = item.visible !== false;
+      // 加载 endpoints 到 textarea
+      var eps = item.endpoints || (item.url ? [item.url] : []);
+      document.getElementById('edit-endpoints').value = eps.join('\n');
       document.getElementById('modal-overlay').classList.add('show');
     }
 
@@ -516,6 +521,7 @@
       document.getElementById('edit-url').value = '';
       document.getElementById('edit-port').value = '';
       document.getElementById('edit-name').value = '';
+      document.getElementById('edit-endpoints').value = '';
       document.getElementById('edit-clicks').value = '0';
       document.getElementById('edit-remark').value = '';
       document.getElementById('edit-visible').checked = true;
@@ -530,12 +536,18 @@
       var name = document.getElementById('edit-name').value;
       if (!name) { alert('请输入名称'); return; }
 
+      // 解析 endpoints textarea 为数组（去空行、去首尾空格）
+      var rawEps = document.getElementById('edit-endpoints').value;
+      var endpoints = rawEps.split('\n').map(function(s) { return s.trim(); }).filter(function(s) { return s; });
+
       if (isCreate) {
         // 创建新标签
         var url = document.getElementById('edit-url').value;
         var port = parseInt(document.getElementById('edit-port').value) || 0;
         if (!url) { alert('请输入访问地址'); return; }
         if (!port) { alert('请输入端口'); return; }
+        // 如果 endpoints 为空，用 url 兜底
+        if (!endpoints.length) endpoints = [url];
         await fetch(API_BASE + '/api/nav/create', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
@@ -545,12 +557,13 @@
             url: url,
             port: port,
             remark: document.getElementById('edit-remark').value,
-            visible: document.getElementById('edit-visible').checked
+            visible: document.getElementById('edit-visible').checked,
+            endpoints: endpoints
           })
         });
       } else {
         // 编辑已有标签
-        var body = {id: id, name: name, remark: document.getElementById('edit-remark').value, visible: document.getElementById('edit-visible').checked, status: 'normal'};
+        var body = {id: id, name: name, remark: document.getElementById('edit-remark').value, visible: document.getElementById('edit-visible').checked, status: 'normal', endpoints: endpoints};
         await fetch(API_BASE + '/api/nav/item', {method: 'PUT', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify(body)});
         await fetch(API_BASE + '/api/nav/click-set', {method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify({id: id, count: parseInt(document.getElementById('edit-clicks').value) || 0})});
       }

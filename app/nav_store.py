@@ -109,6 +109,9 @@ def load_nav_data():
                     item["custom_order"] = item.get("seq", 0)
                 if "visible" not in item:
                     item["visible"] = True  # 旧数据默认可见
+                # 兼容旧数据：没有 endpoints 的用 [url] 初始化
+                if "endpoints" not in item:
+                    item["endpoints"] = [item["url"]] if item.get("url") else []
             return data
         except Exception:
             return None
@@ -274,11 +277,13 @@ def initialize_nav_data():
 def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
     if now is None:
         now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    url = raw.get("url", "")
     return {
         "id": f"port_{raw['port']}",
         "port": raw["port"],
-        "protocol": "https" if raw.get("url", "").startswith("https") else "http",
-        "url": raw.get("url", ""),
+        "protocol": "https" if url.startswith("https") else "http",
+        "url": url,
+        "endpoints": [url] if url else [],  # 候选地址列表（自动扫描只有内网一个）
         "name": raw.get("name", f"端口 {raw['port']}"),
         "title": raw.get("title"),
         "remark": "",
@@ -446,7 +451,7 @@ def update_item(item_id, updates):
             return False
         for item in data["items"]:
             if item["id"] == item_id:
-                for key in ("name", "remark", "category", "status", "visible", "custom_order"):
+                for key in ("name", "remark", "category", "status", "visible", "custom_order", "endpoints"):
                     if key in updates:
                         item[key] = updates[key]
                 save_nav_data(data)
@@ -466,7 +471,7 @@ def set_click_count(item_id, count):
                 return True
         return False
 
-def create_item(name, url, port, remark="", visible=True):
+def create_item(name, url, port, remark="", visible=True, endpoints=None):
     """手动创建新标签"""
     with _file_lock:
         data = load_nav_data()
@@ -481,11 +486,16 @@ def create_item(name, url, port, remark="", visible=True):
         next_seq = data.get("_next_seq", 1)
         now = time.strftime("%Y-%m-%dT%H:%M:%S")
 
+        # endpoints：传入则用，否则用 [url] 兜底
+        if not endpoints:
+            endpoints = [url] if url else []
+
         item = {
             "id": f"port_{port}",
             "port": port,
             "protocol": "https" if url.startswith("https") else "http",
             "url": url,
+            "endpoints": endpoints,
             "name": name,
             "title": None,
             "remark": remark,

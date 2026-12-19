@@ -404,7 +404,7 @@ def gw_nav_update_item():
     if not item_id:
         return jsonify({"ok": False, "error": "id required"}), 400
     updates = {}
-    for key in ("name", "remark", "category", "status", "visible", "custom_order"):
+    for key in ("name", "remark", "category", "status", "visible", "custom_order", "endpoints"):
         if key in body:
             updates[key] = body[key]
     ok = nav_store.update_item(item_id, updates)
@@ -428,7 +428,7 @@ def gw_nav_create():
     port = body.get("port")
     if not name or not url or not port:
         return jsonify({"ok": False, "error": "name, url, port required"}), 400
-    ok, result = nav_store.create_item(name, url, int(port), body.get("remark", ""), body.get("visible", True))
+    ok, result = nav_store.create_item(name, url, int(port), body.get("remark", ""), body.get("visible", True), body.get("endpoints"))
     return jsonify({"ok": ok, "id": result if ok else None, "error": result if not ok else None})
 
 @app.route("/app/moogo/api/nav/sort", methods=["POST"])
@@ -601,7 +601,7 @@ def public_nav_update_item():
     if not item_id:
         return jsonify({"ok": False, "error": "id required"}), 400
     updates = {}
-    for key in ("name", "remark", "category", "status", "visible", "custom_order"):
+    for key in ("name", "remark", "category", "status", "visible", "custom_order", "endpoints"):
         if key in body:
             updates[key] = body[key]
     ok = nav_store.update_item(item_id, updates)
@@ -691,7 +691,7 @@ def public_nav_create():
     port = body.get("port")
     if not name or not url or not port:
         return jsonify({"ok": False, "error": "name, url, port required"}), 400
-    ok, result = nav_store.create_item(name, url, int(port), body.get("remark", ""), body.get("visible", True))
+    ok, result = nav_store.create_item(name, url, int(port), body.get("remark", ""), body.get("visible", True), body.get("endpoints"))
     return jsonify({"ok": ok, "id": result if ok else None, "error": result if not ok else None})
 
 

@@ -158,6 +158,24 @@
       font-size: 10px; padding: 2px 8px; border-radius: 10px;
       font-weight: 600; box-shadow: 0 0 8px rgba(239,68,68,0.4);
     }
+    /* 探测中 loading 遮罩 */
+    .nav-card.probing { pointer-events: none; }
+    .nav-card.probing::after {
+      content: ''; position: absolute; inset: 0;
+      background: rgba(19,27,46,0.7); border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .nav-card.probing .probe-spinner {
+      position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 24px; height: 24px;
+      border: 2.5px solid rgba(0,212,255,0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: probe-spin 0.7s linear infinite;
+      z-index: 10;
+    }
+    @keyframes probe-spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
     /* 拖拽样式（自由排序模式） */
     .nav-card.draggable { cursor: grab; user-select: none; -webkit-user-select: none; }
     .nav-card.draggable:active { cursor: grabbing; }
@@ -334,16 +352,30 @@
         var dragAttr = isDraggable
           ? ' onpointerdown="onPointerDown(event,\'' + item.id + '\')"'
           : '';
-        return '<a class="nav-card' + (isDraggable ? ' draggable' : '') + '" data-id="' + item.id + '" href="' + item.url + '" target="_blank" rel="noopener" onclick="recordClick(\'' + item.id + '\')"' + dragAttr + '>' +
-          (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
-          iconHtml +
-          '<div class="nav-body">' +
-            '<div class="nav-name">' + esc(item.name) + '</div>' +
-            (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
-            (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
-            '<div class="nav-meta"><span>:' + item.port + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
-          '</div>' +
-        '</a>';
+        // 拖拽模式下仍用 <a> 直接跳转，非拖拽模式用 div + onclick 探测
+        if (isDraggable) {
+          return '<a class="nav-card draggable" data-id="' + item.id + '" href="' + (item.url || '#') + '" target="_blank" rel="noopener" onclick="recordClick(\'' + item.id + '\')"' + dragAttr + '>' +
+            (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
+            iconHtml +
+            '<div class="nav-body">' +
+              '<div class="nav-name">' + esc(item.name) + '</div>' +
+              (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
+              (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
+              '<div class="nav-meta"><span>:' + item.port + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
+            '</div>' +
+          '</a>';
+        } else {
+          return '<div class="nav-card" data-id="' + item.id + '" onclick="smartNavigate(\'' + item.id + '\')">' +
+            (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
+            iconHtml +
+            '<div class="nav-body">' +
+              '<div class="nav-name">' + esc(item.name) + '</div>' +
+              (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
+              (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
+              '<div class="nav-meta"><span>:' + item.port + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
+            '</div>' +
+          '</div>';
+        }
       }).join('');
       document.getElementById('nav-grid').innerHTML = html;
     }
@@ -498,7 +530,87 @@
       }
     }
 
-    function recordClick(id) {
+    // ===== 智能跳转：并发探测多地址，最快的胜出 =====
+    var _probeCache = {};  // { itemId: { url, time, ts } }  — 30 秒缓存
+
+    function getItemEndpoints(item) {
+      if (item.endpoints && item.endpoints.length) return item.endpoints;
+      if (item.url) return [item.url];
+      return [];
+    }
+
+    async function smartNavigate(id) {
+      if (!navData) return;
+      var item = navData.items.find(function(i) { return i.id === id; });
+      if (!item) return;
+
+      var urls = getItemEndpoints(item);
+      if (!urls.length) return;
+
+      // 检查缓存（30 秒内有效）
+      var cached = _probeCache[id];
+      var now = Date.now();
+      if (cached && (now - cached.ts) < 30000) {
+        recordClick(id, true);  // true = 不触发 renderNav
+        window.open(cached.url, '_blank');
+        return;
+      }
+
+      // 单地址直接跳转（无需探测）
+      if (urls.length === 1) {
+        _probeCache[id] = { url: urls[0], ts: now };
+        recordClick(id, true);
+        window.open(urls[0], '_blank');
+        return;
+      }
+
+      // 多地址：并发探测
+      var card = document.querySelector('.nav-card[data-id="' + id + '"]');
+      if (card) {
+        card.classList.add('probing');
+        var spinner = document.createElement('div');
+        spinner.className = 'probe-spinner';
+        card.appendChild(spinner);
+      }
+
+      var winner = null;
+      var probes = urls.map(function(url) {
+        return new Promise(function(resolve) {
+          fetch(url, { mode: 'no-cors', method: 'HEAD', cache: 'no-cache', redirect: 'follow' })
+            .then(function() {
+              if (!winner) winner = url;
+              resolve(url);
+            })
+            .catch(function() { resolve(null); });
+        });
+      });
+
+      // 超时兜底：2 秒
+      var timeout = new Promise(function(r) { setTimeout(function() { r('__timeout__'); }, 2000); });
+
+      await Promise.race([
+        Promise.all(probes),
+        timeout
+      ]);
+
+      // 记录点击（不触发 renderNav，避免卡片 DOM 被替换）
+      recordClick(id, true);
+
+      // 清除 loading（card 可能已被 recordClick→renderNav 替换，重新获取）
+      card = document.querySelector('.nav-card[data-id="' + id + '"]');
+      if (card) {
+        card.classList.remove('probing');
+        var sp = card.querySelector('.probe-spinner');
+        if (sp) sp.remove();
+      }
+
+      // 跳转
+      var target = winner || urls[0];  // 全不通就用第一个兜底
+      _probeCache[id] = { url: target, ts: Date.now() };
+      window.open(target, '_blank');
+    }
+
+    function recordClick(id, skipRender) {
       fetch('/api/nav/click', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id})});
       if (navData) {
         var item = navData.items.find(function(i) { return i.id === id; });
@@ -508,7 +620,7 @@
           if (item.status === 'new') {
             item.status = 'normal';
             fetch('/api/nav/item', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id, status: 'normal'})});
-            renderNav();
+            if (!skipRender) renderNav();
           }
         }
       }
