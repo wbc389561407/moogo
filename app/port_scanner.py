@@ -911,16 +911,6 @@ def get_nav_items():
     data = scan_all_ports()
     if "error" in data:
         return []
-    return _extract_nav_items_from_scan(data)
-
-
-def _extract_nav_items_from_scan(data):
-    """从 scan_all_ports() 的结果中提取导航标签
-
-    与 get_nav_items() 的区别：复用已有的扫描数据，避免重复扫描。
-    """
-    if "error" in data:
-        return []
 
     # 局域网 IP 只查一次，循环中复用
     nas_ip = _get_nas_ip()
@@ -972,31 +962,6 @@ def _extract_nav_items_from_scan(data):
         })
 
     return nav_items
-
-
-def get_listening_external_tcp_ports():
-    """获取所有对外监听的 TCP 端口集合（仅用于离线判定）
-
-    与 get_nav_items() 的区别：
-    - get_nav_items() 额外过滤了 Web 探测结果（端口白名单、HTTP 状态码 < 400 等）
-    - 本函数只看端口是否在监听且对外可达，不看 Web 探测结果
-
-    返回 set of int: 对外监听的 TCP 端口号集合
-    """
-    data = scan_all_ports()
-    if "error" in data:
-        return set()
-
-    ports = set()
-    for p in data["ports"]:
-        if not p["proto"].startswith("tcp"):
-            continue
-        if p["reachability"] != "external":
-            continue
-        if p["port"] == DIRECT_PORT:
-            continue
-        ports.add(p["port"])
-    return ports
 
 
 def _get_nas_ip():

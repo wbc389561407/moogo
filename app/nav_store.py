@@ -317,28 +317,10 @@ def scan_and_merge():
     import port_scanner
 
     # 先在锁外做耗时的端口扫描（网络探测不涉及文件读写）
-    # 一次 scan_all_ports() 的完整结果，分别用于两个目的：
-    #   1. get_nav_items() 从中提取 Web 标签（含名称、URL、标题等）
-    #   2. 离线判定从中提取所有对外 TCP 端口（不看 Web 探测结果）
-    scan_data = port_scanner.scan_all_ports()
-    if "error" in scan_data:
-        # 扫描失败，不做任何状态变更（避免误判离线）
-        return 0, 0
-
-    # 用 scan_data 分别构造两种数据
-    raw_items = port_scanner._extract_nav_items_from_scan(scan_data)
+    # get_nav_items() 返回通过 Web 探测的端口列表，用于发现新卡片和离线判定
+    raw_items = port_scanner.get_nav_items()
     raw_by_port = {item["port"]: item for item in raw_items}
-
-    # 离线判定：只看端口是否在监听且对外可达，不看 Web 探测结果
-    listening_ports = set()
-    for p in scan_data["ports"]:
-        if not p["proto"].startswith("tcp"):
-            continue
-        if p["reachability"] != "external":
-            continue
-        if p["port"] == port_scanner.DIRECT_PORT:
-            continue
-        listening_ports.add(p["port"])
+    current_ports = set(raw_by_port.keys())
 
     with _file_lock:
         data = load_nav_data()
@@ -373,14 +355,14 @@ def scan_and_merge():
                     if not item.get("icon"):
                         item["icon"] = _icon_url(item["port"])
 
-            # 标记离线：基于端口是否在监听，而不是 Web 探测是否成功
-            # 手动创建的标签（source_type="manual"）不参与离线判定，因为它可能指向外部地址
+            # 标记离线：不在本次扫描结果里的标签标记为离线
+            # 手动创建的标签（source_type="manual"）不参与离线判定
             for item in data["items"]:
                 if item.get("source_type") == "manual":
                     continue
-                if item["port"] not in listening_ports and item["status"] != "new":
+                if item["port"] not in current_ports and item["status"] != "new":
                     item["status"] = "offline"
-                elif item["port"] in listening_ports and item["status"] == "offline":
+                elif item["port"] in current_ports and item["status"] == "offline":
                     # 端口恢复了，从离线转回正常
                     item["status"] = "normal"
 
