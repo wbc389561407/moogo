@@ -233,6 +233,7 @@
           <div class="filter-btn" onclick="setFilter('docker', this)">Docker</div>
           <div class="filter-btn" onclick="setFilter('system', this)">系统</div>
         </div>
+        <button class="btn btn-primary" onclick="triggerPortScan()" id="btn-port-scan">扫描</button>
       </div>
       <div class="scan-info" id="scan-info"></div>
       <div class="table-wrap">
@@ -303,6 +304,39 @@
         document.getElementById('scan-info').textContent = '扫描时间: ' + (data.scan_time || 'N/A');
       } catch(e) {
         document.getElementById('stats').innerHTML = '<div style="color:var(--danger);padding:20px">加载失败</div>';
+      }
+    }
+
+    var portScanPoll = null;
+
+    async function triggerPortScan() {
+      var btn = document.getElementById('btn-port-scan');
+      btn.textContent = '扫描中...';
+      btn.disabled = true;
+      try {
+        await fetch(API_BASE + '/api/ports/scan', {method: 'POST', credentials: 'same-origin'});
+        portScanPoll = setInterval(async function() {
+          try {
+            var resp = await fetch(API_BASE + '/api/ports/scan/status', {credentials: 'same-origin'});
+            var json = JSON.parse(await resp.text());
+            var s = json.status;
+            if (s.status === 'done' || s.status === 'error') {
+              clearInterval(portScanPoll);
+              portScanPoll = null;
+              btn.textContent = '扫描';
+              btn.disabled = false;
+              await loadPorts();
+            }
+          } catch(e2) {
+            clearInterval(portScanPoll);
+            portScanPoll = null;
+            btn.textContent = '扫描';
+            btn.disabled = false;
+          }
+        }, 1500);
+      } catch(e) {
+        btn.textContent = '扫描';
+        btn.disabled = false;
       }
     }
 

@@ -710,12 +710,9 @@ FNOS_WEB_PORTS = {80, 443, 5666, 5667, 9990, 8005, 8384, 5166, 5140, 18080}
 def probe_web_port(addr, port):
     """探测端口是否提供 HTTP/HTTPS 服务
 
+    同时尝试 HTTP 和 HTTPS，优先返回状态码 200 的结果。
     返回 dict: is_web, scheme, url, status, title
     """
-    # 只探测已知 Web 端口（非已知端口跳过，避免对数据库/SSH 等非 Web 端口无意义探测）
-    if port not in WEB_PORTS_KNOWN and port not in FNOS_WEB_PORTS:
-        return {"is_web": False}
-
     # 目标地址：对外用 NAS IP，本机用 127.0.0.1
     if addr in ("0.0.0.0", "::", "*"):
         target = "127.0.0.1"
@@ -724,15 +721,22 @@ def probe_web_port(addr, port):
     else:
         target = addr
 
-    # 先试 HTTP
-    result = _try_http(target, port)
-    if result and result["is_web"]:
-        return result
+    # 同时探测 HTTP 和 HTTPS
+    http_result = _try_http(target, port)
+    https_result = _try_https(target, port)
 
-    # 再试 HTTPS
-    result = _try_https(target, port)
-    if result and result["is_web"]:
-        return result
+    # 优先返回 200 的结果，HTTP 优先于 HTTPS
+    if http_result and http_result.get("status") == 200:
+        return http_result
+    if https_result and https_result.get("status") == 200:
+        return https_result
+
+    # 都不是 200，但只要有 Web 响应就返回（is_web=True，status 非 200），
+    # 由 get_nav_items() 根据状态码决定是否纳入导航
+    if http_result and http_result["is_web"]:
+        return http_result
+    if https_result and https_result["is_web"]:
+        return https_result
 
     return {"is_web": False}
 
@@ -806,11 +810,27 @@ def _extract_title_from_data(data):
 
 
 # ============================================================
-# 8. 主扫描入口
+# 8. 主扫描入口（带缓存）
 # ============================================================
 
-def scan_all_ports():
+# 扫描结果缓存（60 秒有效，避免每次 /api/ports 请求都实时扫描）
+_scan_cache = {"data": None, "ts": 0, "scanning": False}
+_SCAN_CACHE_TTL = 60
+
+# 扫描状态（供前端轮询）
+_scan_status = {
+    "scan_id": None,
+    "status": "idle",        # idle / scanning / done / error
+    "started_at": None,
+    "finished_at": None,
+    "error": None,
+}
+
+
+def scan_all_ports(force=False):
     """完整端口扫描：端口列表 + 归属识别 + 可达性 + Web 探测
+
+    默认走缓存（60 秒 TTL），force=True 时强制重新扫描并刷新缓存。
 
     返回 dict:
       ports: 端口详情列表
@@ -818,6 +838,35 @@ def scan_all_ports():
       fnos_apps: 飞牛应用列表
       summary: 统计信息
     """
+    # 检查缓存
+    if not force and _scan_cache["data"] is not None:
+        age = time.time() - _scan_cache["ts"]
+        if age < _SCAN_CACHE_TTL:
+            return _scan_cache["data"]
+
+    data = _do_scan_all_ports()
+
+    # 缓存结果（即使出错也缓存，避免短时间内反复扫描失败）
+    _scan_cache["data"] = data
+    _scan_cache["ts"] = time.time()
+
+    return data
+
+
+def get_cached_scan():
+    """只读缓存，不主动触发扫描。
+
+    缓存为空（服务刚启动还没扫过）时，同步触发一次扫描并写入缓存。
+    后续调用都直接返回缓存。
+    """
+    if _scan_cache["data"] is not None:
+        return _scan_cache["data"]
+    # 缓存为空，触发一次扫描（走缓存逻辑，会写入缓存）
+    return scan_all_ports()
+
+
+def _do_scan_all_ports():
+    """实际执行完整端口扫描"""
     ports = get_listening_ports()
 
     if len(ports) == 1 and "error" in ports[0]:
@@ -850,13 +899,11 @@ def scan_all_ports():
         })
 
     # ===== Web 探测并行化 =====
-    # 收集需要探测的端口索引（仅 TCP + 对外 + 已知 Web 端口）
+    # 对所有 TCP + 对外端口进行 Web 探测（不再限制已知端口白名单）
     probe_tasks = []
     for i, r in enumerate(results):
         if r["proto"].startswith("tcp") and r["reachability"] == "external":
-            port = r["port"]
-            if port in WEB_PORTS_KNOWN or port in FNOS_WEB_PORTS:
-                probe_tasks.append((i, r["addr"], port))
+            probe_tasks.append((i, r["addr"], r["port"]))
 
     if probe_tasks:
         # 线程池并发探测，最多 16 个并发
@@ -876,12 +923,30 @@ def scan_all_ports():
                     pass  # 保持占位的 {"is_web": False}
 
     # 统计
+    # web 统计与 get_nav_items() 使用相同过滤条件：
+    # 仅 TCP + 对外 + is_web + 状态码 200 + 去重
+    _web_seen_ports = set()
+    _web_count = 0
+    for r in results:
+        if not r["proto"].startswith("tcp"):
+            continue
+        if r["reachability"] != "external":
+            continue
+        if not r["web"]["is_web"]:
+            continue
+        if r["web"].get("status") != 200:
+            continue
+        if r["port"] in _web_seen_ports:
+            continue
+        _web_seen_ports.add(r["port"])
+        _web_count += 1
+
     summary = {
         "total": len(results),
         "external": sum(1 for r in results if r["reachability"] == "external"),
         "container": sum(1 for r in results if r["reachability"] == "container"),
         "local": sum(1 for r in results if r["reachability"] == "local"),
-        "web": sum(1 for r in results if r["web"]["is_web"]),
+        "web": _web_count,
         "fnos_app": sum(1 for r in results if r["owner"]["type"] == "fnos_app"),
         "docker": sum(1 for r in results if r["owner"]["type"] in ("docker", "docker_proxy")),
         "system": sum(1 for r in results if r["owner"]["type"] == "system"),
@@ -906,9 +971,12 @@ def scan_all_ports():
 def get_nav_items():
     """获取导航页数据：仅返回有 Web 服务的对外端口
 
+    从端口检测缓存中读取，不独立触发扫描。
+    缓存为空时由 get_cached_scan() 首次触发一次扫描。
+
     返回 list of dict: name, url, title, icon, port, owner_type, detail
     """
-    data = scan_all_ports()
+    data = get_cached_scan()
     if "error" in data:
         return []
 
@@ -925,12 +993,8 @@ def get_nav_items():
             continue
         if not p["web"]["is_web"]:
             continue
-        # 只放能正常访问的：HTTP 2xx/3xx 才算有效，4xx/5xx 过滤掉
-        web_status = p["web"].get("status", 0)
-        if web_status >= 400:
-            continue
-        # 排除自身端口（导航页不导航到自己）
-        if p["port"] == DIRECT_PORT:
+        # 只纳入状态码 200 的端口
+        if p["web"].get("status") != 200:
             continue
         if p["port"] in seen_ports:
             continue
@@ -974,3 +1038,56 @@ def _get_nas_ip():
         return ip
     except Exception:
         return None
+
+
+# ============================================================
+# 9. 端口扫描状态管理（供前端轮询）
+# ============================================================
+import threading as _threading
+
+_scan_status_lock = _threading.Lock()
+
+
+def get_scan_status():
+    """获取当前端口扫描状态"""
+    with _scan_status_lock:
+        return dict(_scan_status)
+
+
+def start_scan():
+    """触发一次端口扫描（后台线程执行），立即返回 scan_id
+
+    如果已经在扫描中，返回当前 scan_id 不重复触发。
+    """
+    with _scan_status_lock:
+        if _scan_status["status"] == "scanning":
+            return _scan_status["scan_id"]
+
+        scan_id = f"portscan_{int(time.time())}"
+        _scan_status.update({
+            "scan_id": scan_id,
+            "status": "scanning",
+            "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "finished_at": None,
+            "error": None,
+        })
+
+    def _do():
+        try:
+            scan_all_ports(force=True)
+            with _scan_status_lock:
+                _scan_status.update({
+                    "status": "done",
+                    "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                })
+        except Exception as e:
+            with _scan_status_lock:
+                _scan_status.update({
+                    "status": "error",
+                    "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "error": str(e),
+                })
+
+    t = _threading.Thread(target=_do, daemon=True)
+    t.start()
+    return scan_id

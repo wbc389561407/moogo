@@ -1,5 +1,5 @@
 appname="moogo"
-version="1.1.0"
+version="1.1.3"
 display_name="牛达 MooGo"
 desc="飞牛一键导航 — 自动检测端口与应用，生成Web导航页，局域网直达所有服务"
 maintainer="哈尔冰"

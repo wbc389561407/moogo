@@ -1,12 +1,5 @@
 #!/bin/bash
 # uninstall_callback — 卸载后执行
-
-if [ "$wizard_remove_data" = "true" ]; then
-  for d in /vol*/@appdata/moogo; do
-    if [ -d "$d" ]; then
-      rm -rf "${d:?}"
-    fi
-  done
-fi
+# 数据默认保留，重装后自动恢复。
 
 exit 0

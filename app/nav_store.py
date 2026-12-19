@@ -313,7 +313,7 @@ def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
     }
 
 def scan_and_merge():
-    """后台扫描 + 比对。新端口 visible=false（需在管理页确认），status=new"""
+    """后台扫描 + 比对。新端口 visible=False（需在管理页确认），status=new"""
     import port_scanner
 
     # 先在锁外做耗时的端口扫描（网络探测不涉及文件读写）
@@ -334,7 +334,7 @@ def scan_and_merge():
             new_items_to_fetch = []
             next_seq = data.get("_next_seq", 1)
 
-            # 新端口加入（visible=False，需管理页确认）
+            # 新端口加入（visible=False，需在管理页确认后才显示在导航页）
             for port, raw in raw_by_port.items():
                 if port not in existing_ports:
                     nav_item = _raw_to_nav_item(raw, now, seq=next_seq, visible=False)

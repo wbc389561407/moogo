@@ -231,7 +231,7 @@ def main():
 # 应用信息
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.3"
 
 # 环境变量（由 cmd/main 注入）
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
@@ -346,12 +346,26 @@ def api_me():
 
 @app.route("/app/moogo/api/ports")
 def api_ports():
-    """端口检测接口 — 扫描所有监听端口 + 三层识别 + 可达性 + Web 探测"""
+    """端口检测接口 — 走缓存（60秒），不实时扫描"""
     data = port_scanner.scan_all_ports()
     return jsonify({
         "ok": "error" not in data,
         **data,
     })
+
+
+@app.route("/app/moogo/api/ports/scan", methods=["POST"])
+def api_ports_scan():
+    """触发端口扫描（异步），刷新缓存。立即返回 scan_id"""
+    scan_id = port_scanner.start_scan()
+    return jsonify({"ok": True, "scan_id": scan_id})
+
+
+@app.route("/app/moogo/api/ports/scan/status")
+def api_ports_scan_status():
+    """查询端口扫描状态（前端轮询）"""
+    status = port_scanner.get_scan_status()
+    return jsonify({"ok": True, "status": status})
 
 
 @app.route("/app/moogo/api/nav")
