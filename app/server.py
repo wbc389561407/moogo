@@ -227,7 +227,7 @@ def main():
 # 应用信息
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 
 # 环境变量（由 cmd/main 注入）
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
@@ -694,6 +694,118 @@ def public_nav_create():
     ok, result = nav_store.create_item(name, url, int(port), body.get("remark", ""), body.get("visible", True), body.get("endpoints"))
     return jsonify({"ok": ok, "id": result if ok else None, "error": result if not ok else None})
 
+
+# ============================================================
+# 更新管理 — 检测 GitHub Release + 下载 + 安装
+# ============================================================
+import subprocess as _subprocess
+import tempfile as _tempfile
+
+GITHUB_API = "https://api.github.com/repos/wbc389561407/moogo/releases/latest"
+_update_cache = {"data": None, "ts": 0}  # 5 分钟缓存
+
+@app.route("/app/moogo/api/update/check", methods=["GET"])
+def gw_update_check():
+    """检查 GitHub 最新 release，比对版本号"""
+    import urllib.request as ur
+    now = time.time()
+    # 5 分钟缓存
+    if _update_cache["data"] and (now - _update_cache["ts"]) < 300:
+        return jsonify(_update_cache["data"])
+
+    try:
+        req = ur.Request(GITHUB_API, headers={
+            "User-Agent": "moogo/1.0",
+            "Accept": "application/vnd.github+json",
+        })
+        resp = ur.urlopen(req, timeout=10)
+        release = json.loads(resp.read().decode("utf-8"))
+
+        tag = release.get("tag_name", "")  # v1.0.2
+        latest_version = tag.lstrip("v")
+        current_version = APP_VERSION
+
+        # 找 FPK 下载地址
+        download_url = ""
+        for asset in release.get("assets", []):
+            if asset.get("name", "").endswith(".fpk"):
+                download_url = asset.get("browser_download_url", "")
+                break
+
+        release_notes = release.get("body", "") or ""
+
+        has_update = (latest_version != current_version)
+
+        result = {
+            "has_update": has_update,
+            "current_version": current_version,
+            "latest_version": latest_version,
+            "download_url": download_url,
+            "release_notes": release_notes,
+            "release_url": release.get("html_url", ""),
+        }
+        _update_cache["data"] = result
+        _update_cache["ts"] = now
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"has_update": False, "error": str(e)}), 200
+
+@app.route("/app/moogo/api/update/download", methods=["POST"])
+def gw_update_download():
+    """下载 FPK 到 /tmp/"""
+    import urllib.request as ur
+    body = request.get_json(silent=True) or {}
+    download_url = body.get("download_url", "")
+    if not download_url:
+        return jsonify({"ok": False, "error": "download_url required"}), 400
+
+    try:
+        # 文件名从 URL 提取
+        filename = download_url.split("/")[-1]
+        if not filename.endswith(".fpk"):
+            filename = "moogo-update.fpk"
+        tmp_path = os.path.join("/tmp", filename)
+
+        req = ur.Request(download_url, headers={"User-Agent": "moogo/1.0"})
+        resp = ur.urlopen(req, timeout=60)
+        with open(tmp_path, "wb") as f:
+            f.write(resp.read())
+
+        size = os.path.getsize(tmp_path)
+        return jsonify({"ok": True, "path": tmp_path, "size": size})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 200
+
+@app.route("/app/moogo/api/update/install", methods=["POST"])
+def gw_update_install():
+    """安装 FPK — fork 子进程执行，父进程立即返回（安装会杀掉当前服务）"""
+    body = request.get_json(silent=True) or {}
+    fpk_path = body.get("path", "")
+    if not fpk_path or not os.path.exists(fpk_path):
+        return jsonify({"ok": False, "error": "FPK file not found"}), 400
+
+    try:
+        # fork 子进程：延迟 1 秒后执行安装（让 HTTP 响应先发出去）
+        script = f'''#!/bin/bash
+sleep 1
+appcenter-cli install-fpk "{fpk_path}" >> /tmp/moogo-update.log 2>&1
+rm -f "{fpk_path}"
+'''
+        # 写临时脚本
+        script_path = "/tmp/moogo-install.sh"
+        with open(script_path, "w") as f:
+            f.write(script)
+        os.chmod(script_path, 0o755)
+
+        # 后台启动，不等待
+        _subprocess.Popen(["bash", script_path],
+                          stdout=_subprocess.DEVNULL,
+                          stderr=_subprocess.DEVNULL,
+                          start_new_session=True)
+
+        return jsonify({"ok": True, "message": "安装已启动，服务将短暂重启"})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 200
 
 
 # ============================================================
