@@ -199,9 +199,9 @@ sudo appcenter-cli start moogo
 
 ## 作者
 
-**哈尔滨**
+**哈尔冰**
 
-GitHub: [https://github.com/wbc389561407](https://github.com/wbc389561407)
+GitHub: [https://github.com/wbc389561407/moogo](https://github.com/wbc389561407/moogo)
 
 ## License
 
