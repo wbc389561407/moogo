@@ -23,6 +23,8 @@ import urllib.error
 DIRECT_PORT = int(os.environ.get("NASNAV_PORT", "9800"))
 import ssl
 import glob
+import json as _json
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache
 
 # ============================================================
@@ -300,7 +302,22 @@ def identify_docker_container(pid):
 
 
 def _get_docker_container_info(container_id):
-    """通过 docker inspect 获取容器信息"""
+    """通过 docker inspect 获取容器信息（优先用批量缓存，未命中才单独 inspect）"""
+    # 优先从批量缓存中查找
+    cid_mapping = _get_container_id_mapping()
+    if container_id in cid_mapping:
+        info = cid_mapping[container_id]
+        return {
+            "type": "docker",
+            "name": info["name"],
+            "icon": None,
+            "detail": f"Docker 容器 · {info['image']}" if info.get("image") else "Docker 容器",
+            "container_id": container_id,
+            "image": info.get("image", ""),
+            "status": info.get("status", ""),
+        }
+
+    # 缓存未命中（容器可能刚启动），单独 inspect 兜底
     try:
         result = subprocess.run(
             ["docker", "inspect",
@@ -376,39 +393,95 @@ def identify_docker_proxy(pid):
 
 
 def _find_container_by_ip(ip):
-    """通过容器 IP 找到容器"""
+    """通过容器 IP 找到容器（批量 inspect + 内存查找）"""
+    if not ip:
+        return None
+    # 用批量缓存避免逐个 inspect
+    mapping = _get_container_ip_mapping()
+    return mapping.get(ip)
+
+
+# 缓存：IP → 容器信息 + container_id → 容器信息（60 秒有效，避免扫描期间重复 docker inspect）
+_container_ip_cache = {}
+_container_id_cache = {}
+_container_cache_time = 0
+_CONTAINER_CACHE_TTL = 60
+
+
+def _get_container_ip_mapping():
+    """一次 docker inspect 拿全部容器信息，建立 IP→{name,image} 映射"""
+    # 批量刷新（同时更新 IP 映射和 ID 映射）
+    _refresh_container_cache()
+    return _container_ip_cache
+
+
+def _get_container_id_mapping():
+    """获取 container_id → {name, image, status} 映射"""
+    _refresh_container_cache()
+    return _container_id_cache
+
+
+def _refresh_container_cache():
+    """批量 docker inspect，同时刷新 IP 映射和 container_id 映射"""
+    global _container_ip_cache, _container_id_cache, _container_cache_time
+
+    now = time.time()
+    if (_container_ip_cache or _container_id_cache) and (now - _container_cache_time) < _CONTAINER_CACHE_TTL:
+        return
+
+    ip_mapping = {}
+    id_mapping = {}
     try:
-        result = subprocess.run(
-            ["docker", "inspect",
-             "--format", "{{.Name}}|{{.Config.Image}}|{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-             "$(docker ps -q)"],
-            capture_output=True, text=True, timeout=5,
-            shell=False
-        )
-        # 上面不行，需要逐个检查
-        containers = subprocess.run(
+        # 先拿到所有容器 ID
+        ids_result = subprocess.run(
             ["docker", "ps", "-q"],
             capture_output=True, text=True, timeout=5
         )
-        for cid in containers.stdout.strip().split("\n"):
-            if not cid:
-                continue
-            info = subprocess.run(
-                ["docker", "inspect", "--format",
-                 "{{.Name}}|{{.Config.Image}}|{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-                 cid],
-                capture_output=True, text=True, timeout=3
-            )
-            if info.returncode == 0:
-                parts = info.stdout.strip().split("|")
-                if len(parts) >= 3 and parts[2] == ip:
-                    return {
-                        "name": parts[0].lstrip("/"),
-                        "image": parts[1] if len(parts) > 1 else "",
-                    }
+        cids = [c.strip() for c in ids_result.stdout.strip().split("\n") if c.strip()]
+        if not cids:
+            _container_ip_cache = ip_mapping
+            _container_id_cache = id_mapping
+            _container_cache_time = now
+            return
+
+        # 一次 inspect 全部容器（同时拿 ID、名称、镜像、状态、IP）
+        result = subprocess.run(
+            ["docker", "inspect",
+             "--format",
+             "{{.Id}}|{{.Name}}|{{.Config.Image}}|{{.State.Status}}|{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
+             *cids],
+            capture_output=True, text=True, timeout=10
+        )
+        if result.returncode == 0:
+            for line in result.stdout.strip().split("\n"):
+                line = line.strip()
+                if not line:
+                    continue
+                parts = line.split("|")
+                if len(parts) < 4:
+                    continue
+                full_id = parts[0]        # 完整容器 ID（64 字符）
+                name = parts[1].lstrip("/")
+                image = parts[2]
+                status = parts[3]
+                ips_str = parts[4].strip() if len(parts) > 4 else ""
+
+                container_info = {"name": name, "image": image, "status": status}
+
+                # 短 ID（12 字符）→ info 映射
+                short_id = full_id[:12]
+                id_mapping[short_id] = container_info
+
+                # IP → info 映射
+                for ip in ips_str.split():
+                    if ip:
+                        ip_mapping[ip] = {"name": name, "image": image}
     except Exception:
         pass
-    return None
+
+    _container_ip_cache = ip_mapping
+    _container_id_cache = id_mapping
+    _container_cache_time = now
 
 
 def get_docker_containers():
@@ -639,9 +712,8 @@ def probe_web_port(addr, port):
 
     返回 dict: is_web, scheme, url, status, title
     """
-    # 只探测 TCP 端口
-    # 只探测常见 Web 端口 + 对外端口
-    if port not in WEB_PORTS_KNOWN and port not in FNOS_WEB_PORTS and port > 65535:
+    # 只探测已知 Web 端口（非已知端口跳过，避免对数据库/SSH 等非 Web 端口无意义探测）
+    if port not in WEB_PORTS_KNOWN and port not in FNOS_WEB_PORTS:
         return {"is_web": False}
 
     # 目标地址：对外用 NAS IP，本机用 127.0.0.1
@@ -666,19 +738,23 @@ def probe_web_port(addr, port):
 
 
 def _try_http(target, port):
-    """尝试 HTTP 连接"""
+    """尝试 HTTP 连接（一次 GET 同时拿状态码和 title，省掉额外请求）"""
     url = f"http://{target}:{port}/"
     try:
-        req = urllib.request.Request(url, method="HEAD")
+        req = urllib.request.Request(url)
         resp = urllib.request.urlopen(req, timeout=2)
-        title = _extract_title(url)
+        title = _extract_title_from_data(resp.read(4096))
         return {
             "is_web": True, "scheme": "http", "url": url,
             "status": resp.status, "title": title,
         }
     except urllib.error.HTTPError as e:
-        # 有 HTTP 响应 = 是 Web 端口
-        title = _extract_title(url)
+        # 有 HTTP 响应 = 是 Web 端口，尝试从错误页提 title
+        title = None
+        try:
+            title = _extract_title_from_data(e.read(4096))
+        except Exception:
+            pass
         return {
             "is_web": True, "scheme": "http", "url": url,
             "status": e.code, "title": title,
@@ -688,21 +764,25 @@ def _try_http(target, port):
 
 
 def _try_https(target, port):
-    """尝试 HTTPS 连接"""
+    """尝试 HTTPS 连接（一次 GET 同时拿状态码和 title）"""
     url = f"https://{target}:{port}/"
     try:
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        req = urllib.request.Request(url, method="HEAD")
+        req = urllib.request.Request(url)
         resp = urllib.request.urlopen(req, timeout=2, context=ctx)
-        title = _extract_title(url, ctx)
+        title = _extract_title_from_data(resp.read(4096))
         return {
             "is_web": True, "scheme": "https", "url": url,
             "status": resp.status, "title": title,
         }
     except urllib.error.HTTPError as e:
-        title = _extract_title(url)
+        title = None
+        try:
+            title = _extract_title_from_data(e.read(4096))
+        except Exception:
+            pass
         return {
             "is_web": True, "scheme": "https", "url": url,
             "status": e.code, "title": title,
@@ -711,16 +791,12 @@ def _try_https(target, port):
         return None
 
 
-def _extract_title(url, ssl_ctx=None):
-    """从网页提取 <title>"""
+def _extract_title_from_data(data):
+    """从已读取的 HTML 字节中提取 <title>"""
+    if not data:
+        return None
     try:
-        if ssl_ctx:
-            req = urllib.request.Request(url)
-            resp = urllib.request.urlopen(req, timeout=2, context=ssl_ctx)
-        else:
-            req = urllib.request.Request(url)
-            resp = urllib.request.urlopen(req, timeout=2)
-        html = resp.read(4096).decode("utf-8", errors="ignore")
+        html = data.decode("utf-8", errors="ignore")
         m = re.search(r'<title[^>]*>(.*?)</title>', html, re.I | re.S)
         if m:
             return m.group(1).strip()[:80]
@@ -760,11 +836,6 @@ def scan_all_ports():
         owner = identify_port_owner(p.get("pid"), p.get("process"))
         reach = classify_reachability(p["addr"], p["proto"])
 
-        # Web 探测（仅 TCP + 对外端口）
-        web_info = None
-        if p["proto"].startswith("tcp") and reach == "external":
-            web_info = probe_web_port(p["addr"], p["port"])
-
         results.append({
             "proto": p["proto"],
             "addr": p["addr"],
@@ -775,8 +846,34 @@ def scan_all_ports():
             "local_addr": p["local_addr"],
             "owner": owner,
             "reachability": reach,
-            "web": web_info or {"is_web": False},
+            "web": {"is_web": False},  # 占位，后面并行填充
         })
+
+    # ===== Web 探测并行化 =====
+    # 收集需要探测的端口索引（仅 TCP + 对外 + 已知 Web 端口）
+    probe_tasks = []
+    for i, r in enumerate(results):
+        if r["proto"].startswith("tcp") and r["reachability"] == "external":
+            port = r["port"]
+            if port in WEB_PORTS_KNOWN or port in FNOS_WEB_PORTS:
+                probe_tasks.append((i, r["addr"], port))
+
+    if probe_tasks:
+        # 线程池并发探测，最多 16 个并发
+        with ThreadPoolExecutor(max_workers=min(16, len(probe_tasks))) as executor:
+            futures = {}
+            for idx, addr, port in probe_tasks:
+                future = executor.submit(probe_web_port, addr, port)
+                futures[future] = idx
+
+            for future in as_completed(futures):
+                idx = futures[future]
+                try:
+                    web_info = future.result()
+                    if web_info:
+                        results[idx]["web"] = web_info
+                except Exception:
+                    pass  # 保持占位的 {"is_web": False}
 
     # 统计
     summary = {
@@ -814,6 +911,19 @@ def get_nav_items():
     data = scan_all_ports()
     if "error" in data:
         return []
+    return _extract_nav_items_from_scan(data)
+
+
+def _extract_nav_items_from_scan(data):
+    """从 scan_all_ports() 的结果中提取导航标签
+
+    与 get_nav_items() 的区别：复用已有的扫描数据，避免重复扫描。
+    """
+    if "error" in data:
+        return []
+
+    # 局域网 IP 只查一次，循环中复用
+    nas_ip = _get_nas_ip()
 
     nav_items = []
     seen_ports = set()
@@ -848,11 +958,8 @@ def get_nav_items():
 
         # URL 需要替换为 NAS 局域网 IP（不能用 127.0.0.1）
         url = web.get("url", "")
-        if "127.0.0.1" in url:
-            # 获取 NAS 的局域网 IP
-            nas_ip = _get_nas_ip()
-            if nas_ip:
-                url = url.replace("127.0.0.1", nas_ip)
+        if "127.0.0.1" in url and nas_ip:
+            url = url.replace("127.0.0.1", nas_ip)
 
         nav_items.append({
             "name": name,
@@ -865,6 +972,31 @@ def get_nav_items():
         })
 
     return nav_items
+
+
+def get_listening_external_tcp_ports():
+    """获取所有对外监听的 TCP 端口集合（仅用于离线判定）
+
+    与 get_nav_items() 的区别：
+    - get_nav_items() 额外过滤了 Web 探测结果（端口白名单、HTTP 状态码 < 400 等）
+    - 本函数只看端口是否在监听且对外可达，不看 Web 探测结果
+
+    返回 set of int: 对外监听的 TCP 端口号集合
+    """
+    data = scan_all_ports()
+    if "error" in data:
+        return set()
+
+    ports = set()
+    for p in data["ports"]:
+        if not p["proto"].startswith("tcp"):
+            continue
+        if p["reachability"] != "external":
+            continue
+        if p["port"] == DIRECT_PORT:
+            continue
+        ports.add(p["port"])
+    return ports
 
 
 def _get_nas_ip():

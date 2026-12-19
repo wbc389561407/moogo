@@ -14,12 +14,14 @@ nasnav — nav_store.py
 """
 
 import os
+import re
 import json
 import time
 import threading
 import shutil
 import urllib.request
 import ssl
+from concurrent.futures import ThreadPoolExecutor
 
 # ============================================================
 # 路径配置
@@ -262,10 +264,19 @@ def initialize_nav_data():
 
     data = _empty_data()
     seq = 1
+    nav_items = []
     for item in raw_items:
         nav_item = _raw_to_nav_item(item, now, seq)
         seq += 1
-        fetch_icon(nav_item)
+        nav_items.append(nav_item)
+
+    # 并行获取图标（线程池，最多 8 个并发）
+    if nav_items:
+        with ThreadPoolExecutor(max_workers=min(8, len(nav_items))) as executor:
+            list(executor.map(fetch_icon, nav_items))
+
+    # 填充图标 URL
+    for nav_item in nav_items:
         nav_item["icon"] = _icon_url(nav_item["port"])
         data["items"].append(nav_item)
 
@@ -306,8 +317,28 @@ def scan_and_merge():
     import port_scanner
 
     # 先在锁外做耗时的端口扫描（网络探测不涉及文件读写）
-    raw_items = port_scanner.get_nav_items()
+    # 一次 scan_all_ports() 的完整结果，分别用于两个目的：
+    #   1. get_nav_items() 从中提取 Web 标签（含名称、URL、标题等）
+    #   2. 离线判定从中提取所有对外 TCP 端口（不看 Web 探测结果）
+    scan_data = port_scanner.scan_all_ports()
+    if "error" in scan_data:
+        # 扫描失败，不做任何状态变更（避免误判离线）
+        return 0, 0
+
+    # 用 scan_data 分别构造两种数据
+    raw_items = port_scanner._extract_nav_items_from_scan(scan_data)
     raw_by_port = {item["port"]: item for item in raw_items}
+
+    # 离线判定：只看端口是否在监听且对外可达，不看 Web 探测结果
+    listening_ports = set()
+    for p in scan_data["ports"]:
+        if not p["proto"].startswith("tcp"):
+            continue
+        if p["reachability"] != "external":
+            continue
+        if p["port"] == port_scanner.DIRECT_PORT:
+            continue
+        listening_ports.add(p["port"])
 
     with _file_lock:
         data = load_nav_data()
@@ -342,11 +373,16 @@ def scan_and_merge():
                     if not item.get("icon"):
                         item["icon"] = _icon_url(item["port"])
 
-            # 标记离线
-            current_ports = set(raw_by_port.keys())
+            # 标记离线：基于端口是否在监听，而不是 Web 探测是否成功
+            # 手动创建的标签（source_type="manual"）不参与离线判定，因为它可能指向外部地址
             for item in data["items"]:
-                if item["port"] not in current_ports and item["status"] != "new":
+                if item.get("source_type") == "manual":
+                    continue
+                if item["port"] not in listening_ports and item["status"] != "new":
                     item["status"] = "offline"
+                elif item["port"] in listening_ports and item["status"] == "offline":
+                    # 端口恢复了，从离线转回正常
+                    item["status"] = "normal"
 
             data["_next_seq"] = next_seq
             save_nav_data(data)
@@ -419,6 +455,43 @@ def start_background_scan():
 def get_scan_status():
     with _scan_lock:
         return dict(_scan_status)
+
+
+# ============================================================
+# 自动定时扫描 — 启动时后台扫描 + 每小时自动扫描
+# ============================================================
+_AUTO_SCAN_INTERVAL = 3600  # 1 小时（秒）
+_auto_scan_thread = None
+_auto_scan_stop = threading.Event()
+
+
+def _auto_scan_loop():
+    """定时扫描循环：启动时立即扫描一次，之后每小时扫描一次"""
+    # 启动时先等 3 秒（让服务端口先建好），再触发首次扫描
+    time.sleep(3)
+
+    while not _auto_scan_stop.is_set():
+        try:
+            # 检查 JSON 是否存在，不存在则首次初始化
+            if not os.path.exists(NAV_FILE):
+                initialize_nav_data()
+            else:
+                start_background_scan()
+        except Exception:
+            pass
+
+        # 等待间隔（可被 stop 事件提前唤醒退出）
+        _auto_scan_stop.wait(_AUTO_SCAN_INTERVAL)
+
+
+def start_auto_scan():
+    """启动自动扫描线程（启动时调用一次，由 server.py main 触发）"""
+    global _auto_scan_thread
+    if _auto_scan_thread and _auto_scan_thread.is_alive():
+        return
+    _auto_scan_stop.clear()
+    _auto_scan_thread = threading.Thread(target=_auto_scan_loop, daemon=True)
+    _auto_scan_thread.start()
 
 
 # ============================================================
@@ -551,8 +624,20 @@ def add_category(name):
 # ============================================================
 
 def get_icon_path(filename):
-    """获取图标文件路径，供 server.py 的路由返回"""
+    """获取图标文件路径，供 server.py 的路由返回
+
+    安全校验：filename 只允许字母、数字、下划线、点、连字符，
+    且最终路径必须在 ICONS_DIR 内，防止路径穿越。
+    """
+    # 严格校验文件名：只允许安全字符，禁止路径分隔符和 ..
+    if not filename or not re.match(r'^[a-zA-Z0-9_.\-]+$', filename):
+        return None
+    if '..' in filename:
+        return None
     path = os.path.join(ICONS_DIR, filename)
+    # 二次校验：解析后的绝对路径必须在 ICONS_DIR 内
+    if not os.path.realpath(path).startswith(os.path.realpath(ICONS_DIR)):
+        return None
     if os.path.exists(path):
         return path
     return None

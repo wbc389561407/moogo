@@ -220,6 +220,10 @@ def main():
     tcp_thread = threading.Thread(target=tcp_server.serve_forever, daemon=True)
     tcp_thread.start()
 
+    # 3. 启动自动扫描：启动时后台扫描一次 + 每小时定时扫描
+    #    JSON 已存在则秒开页面，扫描在后台静默更新
+    nav_store.start_auto_scan()
+
     # Unix Socket 服务器主线程运行
     unix_server.serve_forever()
 
@@ -227,7 +231,7 @@ def main():
 # 应用信息
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.0.8"
+APP_VERSION = "1.1.0"
 
 # 环境变量（由 cmd/main 注入）
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
@@ -369,6 +373,7 @@ def gw_nav_config():
     return jsonify({"ok": True, "data": data})
 
 @app.route("/app/moogo/api/nav/scan", methods=["POST"])
+@require_admin()
 def gw_nav_scan():
     scan_id = nav_store.start_background_scan()
     return jsonify({"ok": True, "scan_id": scan_id})
@@ -379,6 +384,7 @@ def gw_nav_scan_status():
     return jsonify({"ok": True, "status": status})
 
 @app.route("/app/moogo/api/nav/click", methods=["POST"])
+@require_admin()
 def gw_nav_click():
     body = request.get_json(silent=True) or {}
     item_id = body.get("id")
@@ -388,6 +394,7 @@ def gw_nav_click():
     return jsonify({"ok": ok})
 
 @app.route("/app/moogo/api/nav/click-set", methods=["POST"])
+@require_admin()
 def gw_nav_click_set():
     body = request.get_json(silent=True) or {}
     item_id = body.get("id")
@@ -398,6 +405,7 @@ def gw_nav_click_set():
     return jsonify({"ok": ok})
 
 @app.route("/app/moogo/api/nav/item", methods=["PUT"])
+@require_admin()
 def gw_nav_update_item():
     body = request.get_json(silent=True) or {}
     item_id = body.get("id")
@@ -411,6 +419,7 @@ def gw_nav_update_item():
     return jsonify({"ok": ok})
 
 @app.route("/app/moogo/api/nav/delete", methods=["POST"])
+@require_admin()
 def gw_nav_delete():
     body = request.get_json(silent=True) or {}
     item_id = body.get("id")
@@ -420,6 +429,7 @@ def gw_nav_delete():
     return jsonify({"ok": ok})
 
 @app.route("/app/moogo/api/nav/create", methods=["POST"])
+@require_admin()
 def gw_nav_create():
     """手动创建标签"""
     body = request.get_json(silent=True) or {}
@@ -432,6 +442,7 @@ def gw_nav_create():
     return jsonify({"ok": ok, "id": result if ok else None, "error": result if not ok else None})
 
 @app.route("/app/moogo/api/nav/sort", methods=["POST"])
+@require_admin()
 def gw_nav_sort():
     body = request.get_json(silent=True) or {}
     strategy = body.get("strategy")
@@ -441,6 +452,7 @@ def gw_nav_sort():
     return jsonify({"ok": ok})
 
 @app.route("/app/moogo/api/nav/reorder", methods=["POST"])
+@require_admin()
 def gw_nav_reorder():
     body = request.get_json(silent=True) or {}
     source_id = body.get("source_id")
@@ -456,6 +468,7 @@ def gw_nav_reorder():
     return jsonify({"ok": False, "error": "source_id and target_id required"}), 400
 
 @app.route("/app/moogo/api/nav/reorder-all", methods=["POST"])
+@require_admin()
 def gw_nav_reorder_all():
     """按 DOM 顺序重新编号 custom_order"""
     body = request.get_json(silent=True) or {}
@@ -696,10 +709,10 @@ def public_nav_create():
 
 
 # ============================================================
-# 更新管理 — 检测 GitHub Release + 下载 + 安装
+# 更新提醒 — 仅检查 GitHub Release 版本，不做下载/安装
+# 用户自行前往 GitHub Release 页面下载 FPK 手动安装
 # ============================================================
-import subprocess as _subprocess
-import tempfile as _tempfile
+import urllib.request as _urllib_request
 
 GITHUB_API = "https://api.github.com/repos/wbc389561407/moogo/releases/latest"
 # GitHub API 国内镜像兜底（api.github.com 超时时使用）
@@ -708,15 +721,10 @@ GITHUB_API_MIRRORS = [
     "https://ghproxy.net/https://api.github.com/repos/wbc389561407/moogo/releases/latest",
 ]
 _update_cache = {"data": None, "ts": 0}  # 5 分钟缓存
-_download_status = {
-    "status": "idle", "progress": 0, "downloaded": 0,
-    "total": 0, "error": None, "path": "", "cancel": False,
-}
 
 @app.route("/app/moogo/api/update/check", methods=["GET"])
 def gw_update_check():
-    """检查 GitHub 最新 release，比对版本号"""
-    import urllib.request as ur
+    """检查 GitHub 最新 release，比对版本号（仅提醒，不下载不安装）"""
     now = time.time()
     # 5 分钟缓存（仅缓存成功结果）
     if _update_cache["data"] and _update_cache["data"].get("has_update") is not None and "error" not in _update_cache["data"] and (now - _update_cache["ts"]) < 300:
@@ -727,11 +735,11 @@ def gw_update_check():
     last_error = None
     for api_url in GITHUB_API_MIRRORS:
         try:
-            req = ur.Request(api_url, headers={
+            req = _urllib_request.Request(api_url, headers={
                 "User-Agent": "moogo/1.0",
                 "Accept": "application/vnd.github+json",
             })
-            resp = ur.urlopen(req, timeout=8)
+            resp = _urllib_request.urlopen(req, timeout=8)
             release = json.loads(resp.read().decode("utf-8"))
             if release and release.get("tag_name"):
                 break
@@ -768,139 +776,6 @@ def gw_update_check():
     _update_cache["data"] = result
     _update_cache["ts"] = now
     return jsonify(result)
-
-@app.route("/app/moogo/api/update/download", methods=["POST"])
-def gw_update_download():
-    """启动后台下载 FPK，立即返回。前端轮询 /progress 查进度"""
-    import urllib.request as ur
-    body = request.get_json(silent=True) or {}
-    download_url = body.get("download_url", "")
-    if not download_url:
-        return jsonify({"ok": False, "error": "download_url required"}), 400
-
-    # 如果已经在下载中，不重复启动
-    if _download_status["status"] == "downloading":
-        return jsonify({"ok": True, "message": "已在下载中"})
-
-    filename = download_url.split("/")[-1]
-    if not filename.endswith(".fpk"):
-        filename = "moogo-update.fpk"
-    tmp_path = os.path.join("/tmp", filename)
-
-    # 重置状态
-    _download_status.update({
-        "status": "downloading", "progress": 0, "downloaded": 0,
-        "total": 0, "error": None, "path": tmp_path, "cancel": False,
-    })
-
-    def _do_download():
-        """后台下载线程"""
-        urls_to_try = [
-            (download_url, "GitHub"),
-            (download_url.replace("https://github.com", "https://ghproxy.net/https://github.com"), "ghproxy.net"),
-            (download_url.replace("https://github.com", "https://gh.con.sh/https://github.com"), "gh.con.sh"),
-        ]
-        last_error = None
-        for url, source_name in urls_to_try:
-            if _download_status["cancel"]:
-                _download_status["status"] = "cancelled"
-                return
-            try:
-                _download_status["error"] = None
-                # 标记正在连接哪个源
-                _download_status["total"] = -1  # -1 表示正在连接
-                _download_status["downloaded"] = 0
-                _download_status["progress"] = 0
-
-                req = ur.Request(url, headers={"User-Agent": "moogo/1.0"})
-                resp = ur.urlopen(req, timeout=15)
-                total = int(resp.headers.get("Content-Length", 0))
-                _download_status["total"] = total
-
-                downloaded = 0
-                with open(tmp_path, "wb") as f:
-                    while True:
-                        if _download_status["cancel"]:
-                            f.close()
-                            os.remove(tmp_path)
-                            _download_status["status"] = "cancelled"
-                            return
-                        chunk = resp.read(65536)
-                        if not chunk:
-                            break
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        _download_status["downloaded"] = downloaded
-                        if total > 0:
-                            _download_status["progress"] = round(downloaded * 100 / total)
-
-                size = os.path.getsize(tmp_path)
-                if size > 1000:
-                    _download_status["status"] = "done"
-                    _download_status["progress"] = 100
-                    return
-                last_error = f"文件过小 ({size} bytes)"
-            except Exception as e:
-                last_error = f"{source_name}: {e}"
-                continue
-
-        _download_status["status"] = "error"
-        _download_status["error"] = last_error or "下载失败"
-
-    thread = threading.Thread(target=_do_download, daemon=True)
-    thread.start()
-    return jsonify({"ok": True, "message": "下载已开始"})
-
-
-@app.route("/app/moogo/api/update/progress", methods=["GET"])
-def gw_update_progress():
-    """查询下载进度"""
-    return jsonify(dict(_download_status))
-
-
-@app.route("/app/moogo/api/update/cancel", methods=["POST"])
-def gw_update_cancel():
-    """取消下载"""
-    if _download_status["status"] == "downloading":
-        _download_status["cancel"] = True
-        return jsonify({"ok": True, "message": "取消中"})
-    return jsonify({"ok": False, "message": "当前不在下载中"})
-
-@app.route("/app/moogo/api/update/install", methods=["POST"])
-def gw_update_install():
-    """安装 FPK — fork 子进程执行，父进程立即返回（安装会杀掉当前服务）"""
-    body = request.get_json(silent=True) or {}
-    fpk_path = body.get("path", "")
-    if not fpk_path or not os.path.exists(fpk_path):
-        return jsonify({"ok": False, "error": "FPK file not found: " + str(fpk_path)}), 400
-
-    try:
-        # fork 子进程：延迟 1 秒后执行安装（让 HTTP 响应先发出去）
-        # 先停止当前应用，再安装，避免文件占用冲突
-        script = f'''#!/bin/bash
-sleep 1
-# 尝试多种路径找到 appcenter-cli
-APPCENTER=$(which appcenter-cli 2>/dev/null || echo "/usr/local/bin/appcenter-cli")
-if [ ! -x "$APPCENTER" ]; then
-  APPCENTER="/usr/bin/appcenter-cli"
-fi
-echo "Using: $APPCENTER" > /tmp/moogo-update.log
-"$APPCENTER" install-fpk "{fpk_path}" >> /tmp/moogo-update.log 2>&1
-rm -f "{fpk_path}"
-'''
-        script_path = "/tmp/moogo-install.sh"
-        with open(script_path, "w") as f:
-            f.write(script)
-        os.chmod(script_path, 0o755)
-
-        _subprocess.Popen(["bash", script_path],
-                          stdout=_subprocess.DEVNULL,
-                          stderr=_subprocess.DEVNULL,
-                          start_new_session=True)
-
-        return jsonify({"ok": True, "message": "安装已启动，服务将短暂重启"})
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 200
 
 
 # ============================================================

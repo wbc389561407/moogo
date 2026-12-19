@@ -19,3 +19,12 @@ final_*.py
 # OS files
 .DS_Store
 Thumbs.db
+
+# Developer certificates (private)
+developer.key
+developer.csr
+developer.crt
+
+# fnpack binary
+fnpack.exe
+fnpack
