@@ -38,6 +38,21 @@
       transition: background 0.15s;
     }
     .hero-link:hover { background: rgba(255,255,255,0.25); }
+    .hero-version {
+      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+      cursor: pointer; padding: 8px 14px; border-radius: var(--r-sm);
+      background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+      transition: background 0.15s; font-size: 13px;
+    }
+    .hero-version:hover { background: rgba(255,255,255,0.2); }
+    .ver-current { color: rgba(255,255,255,0.9); }
+    .ver-latest { color: #fbbf24; font-weight: 600; }
+    .ver-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #ef4444;
+      box-shadow: 0 0 6px rgba(239,68,68,0.6);
+      animation: ver-pulse 1.5s infinite;
+    }
+    @keyframes ver-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
 
     /* ===== 主导航 Tab ===== */
     .tabs {
@@ -164,6 +179,11 @@
         <div class="hero-title">牛达 <span class="en">MooGo</span></div>
         <div class="hero-desc">飞牛 fnOS 专用一键导航 — 自动检测 NAS 上的应用与端口，生成导航页，局域网内一键直达所有 Web 服务</div>
       </div>
+      <div class="hero-version" id="hero-version" onclick="checkUpdate()">
+        <span class="ver-current">v<span id="ver-current">?</span></span>
+        <span class="ver-latest" id="ver-latest" style="display:none"></span>
+        <span class="ver-dot" id="ver-dot" style="display:none"></span>
+      </div>
       <a class="hero-link" href="#" id="nav-link" target="_blank">打开导航页 ↗</a>
     </div>
   </div>
@@ -246,6 +266,20 @@
       <label>备注</label><input id="edit-remark" type="text" placeholder="可选">
       <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="edit-visible"> 显示在导航页</label>
       <div class="modal-btns"><button class="btn" onclick="closeModal()">取消</button><button class="btn btn-primary" onclick="saveItem()">保存</button></div>
+    </div>
+  </div>
+
+  <!-- 更新弹窗 -->
+  <div class="modal-overlay" id="update-overlay">
+    <div class="modal" style="width:440px">
+      <h3 id="update-title">检查更新</h3>
+      <div id="update-body" style="font-size:13px;line-height:1.8">
+        <div style="text-align:center;padding:20px"><div class="spinner"></div><div style="margin-top:8px;color:var(--muted)">正在检查...</div></div>
+      </div>
+      <div class="modal-btns" id="update-btns" style="display:none">
+        <button class="btn" onclick="closeUpdateModal()">关闭</button>
+        <button class="btn btn-primary" id="update-action-btn" onclick="doUpdateAction()" style="display:none">下载并安装</button>
+      </div>
     </div>
   </div>
 
@@ -611,15 +645,230 @@
         if (json.nav_url) {
           document.getElementById('nav-link').href = json.nav_url;
         }
+        if (json.version) {
+          document.getElementById('ver-current').textContent = json.version;
+        }
       } catch(e) {
         console.error('loadNavUrl:', e);
       }
+    }
+
+    // ===== 更新检测 =====
+    var updateData = null;
+    var updateStage = 'idle';  // idle / checking / available / downloading / downloaded / installing / done / error
+
+    async function checkUpdate() {
+      // 已有数据直接展示弹窗
+      if (updateData) {
+        showUpdateModal(updateData);
+        return;
+      }
+      // 打开弹窗显示 loading
+      document.getElementById('update-overlay').classList.add('show');
+      document.getElementById('update-body').innerHTML = '<div style="text-align:center;padding:20px"><div class="spinner"></div><div style="margin-top:8px;color:var(--muted)">正在检查...</div></div>';
+      document.getElementById('update-btns').style.display = 'none';
+      updateStage = 'checking';
+
+      try {
+        var resp = await fetch(API_BASE + '/api/update/check', {credentials: 'same-origin'});
+        updateData = await resp.json();
+        showUpdateModal(updateData);
+      } catch(e) {
+        showUpdateError('检查失败：' + e.message);
+      }
+    }
+
+    function showUpdateModal(data) {
+      if (data.error) {
+        showUpdateError(data.error);
+        return;
+      }
+      var body = document.getElementById('update-body');
+      var btns = document.getElementById('update-btns');
+      var actionBtn = document.getElementById('update-action-btn');
+
+      if (data.has_update) {
+        updateStage = 'available';
+        body.innerHTML = '<div style="margin-bottom:12px">' +
+            '<div style="font-size:15px;font-weight:600;color:var(--success)">发现新版本 v' + esc(data.latest_version) + '</div>' +
+            '<div style="color:var(--muted);margin-top:4px">当前版本 v' + esc(data.current_version) + '</div>' +
+          '</div>' +
+          (data.release_notes ? '<div style="background:var(--border-light);border-radius:6px;padding:12px;max-height:160px;overflow:auto;font-size:12px;color:var(--text);white-space:pre-wrap">' + esc(data.release_notes) + '</div>' : '') +
+          '<div style="margin-top:12px;font-size:11px;color:var(--muted)">更新将短暂重启服务，标签数据不会丢失</div>';
+        btns.style.display = 'flex';
+        actionBtn.style.display = '';
+        actionBtn.textContent = '下载并安装';
+        actionBtn.disabled = false;
+      } else {
+        updateStage = 'idle';
+        body.innerHTML = '<div style="text-align:center;padding:24px">' +
+            '<div style="font-size:28px;margin-bottom:8px">&#10004;</div>' +
+            '<div style="font-weight:600">已是最新版本</div>' +
+            '<div style="color:var(--muted);margin-top:4px">v' + esc(data.current_version) + '</div>' +
+          '</div>';
+        btns.style.display = 'flex';
+        actionBtn.style.display = 'none';
+      }
+    }
+
+    function showUpdateError(msg) {
+      updateStage = 'error';
+      document.getElementById('update-body').innerHTML = '<div style="text-align:center;padding:24px;color:var(--danger)">' + esc(msg) + '</div>';
+      document.getElementById('update-btns').style.display = 'flex';
+      document.getElementById('update-action-btn').style.display = 'none';
+    }
+
+    function closeUpdateModal() {
+      document.getElementById('update-overlay').classList.remove('show');
+    }
+
+    async function doUpdateAction() {
+      if (updateStage === 'available') {
+        // 启动下载
+        updateStage = 'downloading';
+        var btn = document.getElementById('update-action-btn');
+        btn.textContent = '下载中...';
+        btn.disabled = true;
+
+        try {
+          // 发起下载请求（后端立即返回，后台线程下载）
+          var resp = await fetch(API_BASE + '/api/update/download', {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin',
+            body: JSON.stringify({download_url: updateData.download_url})
+          });
+          var result = await resp.json();
+          if (!result.ok) {
+            showUpdateError('下载启动失败：' + (result.error || '未知错误'));
+            return;
+          }
+
+          // 展示进度条 UI
+          document.getElementById('update-body').innerHTML =
+            '<div style="padding:20px">' +
+              '<div style="font-size:13px;color:var(--muted);margin-bottom:12px">正在下载 FPK 安装包...</div>' +
+              '<div style="background:var(--border-light);border-radius:8px;height:24px;overflow:hidden;position:relative">' +
+                '<div id="dl-progress-bar" style="background:var(--primary);height:100%;width:0%;transition:width 0.3s;border-radius:8px"></div>' +
+                '<div id="dl-progress-text" style="position:absolute;top:0;left:0;right:0;text-align:center;line-height:24px;font-size:11px;font-weight:600;color:#fff;text-shadow:0 0 3px rgba(0,0,0,0.5)">0%</div>' +
+              '</div>' +
+              '<div id="dl-size-text" style="font-size:11px;color:var(--muted);margin-top:6px;text-align:center">0 KB / ? KB</div>' +
+              '<div style="text-align:center;margin-top:14px"><button class="btn" style="color:var(--danger)" onclick="cancelDownload()">取消下载</button></div>' +
+            '</div>';
+
+          // 轮询进度
+          pollDownloadProgress();
+        } catch(e) {
+          showUpdateError('下载失败：' + e.message);
+        }
+      }
+    }
+
+    var dlPollTimer = null;
+
+    function pollDownloadProgress() {
+      if (dlPollTimer) clearInterval(dlPollTimer);
+      dlPollTimer = setInterval(async function() {
+        try {
+          var resp = await fetch(API_BASE + '/api/update/progress', {credentials: 'same-origin'});
+          var data = await resp.json();
+          var bar = document.getElementById('dl-progress-bar');
+          var txt = document.getElementById('dl-progress-text');
+          var sz = document.getElementById('dl-size-text');
+          if (!bar) { clearInterval(dlPollTimer); return; }  // UI 已被替换
+
+          if (data.status === 'downloading') {
+            var pct = data.progress || 0;
+            bar.style.width = pct + '%';
+            txt.textContent = Math.round(pct) + '%';
+            var dl = Math.round((data.downloaded || 0) / 1024);
+            var tot = data.total > 0 ? Math.round(data.total / 1024) : '?';
+            sz.textContent = dl + ' KB / ' + tot + ' KB';
+          } else if (data.status === 'done') {
+            clearInterval(dlPollTimer);
+            dlPollTimer = null;
+            bar.style.width = '100%';
+            txt.textContent = '100%';
+            // 下载完成，开始安装
+            updateStage = 'installing';
+            updateData.fpk_path = data.path;
+            await doInstall();
+          } else if (data.status === 'error') {
+            clearInterval(dlPollTimer);
+            dlPollTimer = null;
+            showUpdateError('下载失败：' + (data.error || '未知错误'));
+          } else if (data.status === 'cancelled') {
+            clearInterval(dlPollTimer);
+            dlPollTimer = null;
+            updateStage = 'available';
+            showUpdateModal(updateData);  // 回到更新详情
+          }
+        } catch(e) {}
+      }, 800);
+    }
+
+    async function cancelDownload() {
+      try {
+        await fetch(API_BASE + '/api/update/cancel', {method: 'POST', credentials: 'same-origin'});
+        if (dlPollTimer) { clearInterval(dlPollTimer); dlPollTimer = null; }
+        updateStage = 'available';
+        showUpdateModal(updateData);
+      } catch(e) {}
+    }
+
+    async function doInstall() {
+      // 隐藏底部按钮
+      document.getElementById('update-btns').style.display = 'none';
+      document.getElementById('update-body').innerHTML = '<div style="text-align:center;padding:24px"><div class="spinner"></div><div style="margin-top:8px;color:var(--muted)">正在安装，等待服务重启...</div><div style="margin-top:8px;font-size:11px;color:var(--muted)">服务将短暂重启，请勿关闭页面</div></div>';
+      try {
+        // 安装请求 — 响应可能因服务重启而中断，忽略错误
+        await fetch(API_BASE + '/api/update/install', {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin',
+          body: JSON.stringify({path: updateData.fpk_path})
+        }).catch(function() {});
+
+        var attempts = 0;
+        var poll = setInterval(async function() {
+          attempts++;
+          if (attempts > 30) {
+            clearInterval(poll);
+            showUpdateError('安装超时，请手动刷新页面查看状态');
+            return;
+          }
+          try {
+            var resp = await fetch(API_BASE + '/api/health', {credentials: 'same-origin'});
+            if (resp.ok) {
+              clearInterval(poll);
+              updateStage = 'done';
+              updateData = null;
+              document.getElementById('update-body').innerHTML = '<div style="text-align:center;padding:24px"><div style="font-size:28px;margin-bottom:8px">&#10004;</div><div style="font-weight:600;color:var(--success)">更新成功！</div><div style="color:var(--muted);margin-top:8px">页面将在 2 秒后刷新...</div></div>';
+              setTimeout(function() { location.reload(); }, 2000);
+            }
+          } catch(e) {}
+        }, 2000);
+      } catch(e) {
+        showUpdateError('安装失败：' + e.message);
+      }
+    }
+
+    // 页面加载时静默检查更新（显示红点）
+    async function silentCheckUpdate() {
+      try {
+        var resp = await fetch(API_BASE + '/api/update/check', {credentials: 'same-origin'});
+        var data = await resp.json();
+        if (data.has_update) {
+          updateData = data;
+          // 显示最新版本号和红点
+          document.getElementById('ver-latest').textContent = '→ v' + data.latest_version;
+          document.getElementById('ver-latest').style.display = '';
+          document.getElementById('ver-dot').style.display = '';
+        }
+      } catch(e) {}
     }
 
     // 初始化：导航标签优先加载（主功能）
     loadNavUrl();
     loadNav();
     loadPorts().then(function() { loadApps(); }).catch(function(e) { console.error('init:', e); });
+    silentCheckUpdate();
   </script>
 </body>
 </html>

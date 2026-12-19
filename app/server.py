@@ -227,7 +227,7 @@ def main():
 # 应用信息
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.0.6"
+APP_VERSION = "1.0.7"
 
 # 环境变量（由 cmd/main 注入）
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
@@ -708,6 +708,10 @@ GITHUB_API_MIRRORS = [
     "https://ghproxy.net/https://api.github.com/repos/wbc389561407/moogo/releases/latest",
 ]
 _update_cache = {"data": None, "ts": 0}  # 5 分钟缓存
+_download_status = {
+    "status": "idle", "progress": 0, "downloaded": 0,
+    "total": 0, "error": None, "path": "", "cancel": False,
+}
 
 @app.route("/app/moogo/api/update/check", methods=["GET"])
 def gw_update_check():
@@ -767,45 +771,94 @@ def gw_update_check():
 
 @app.route("/app/moogo/api/update/download", methods=["POST"])
 def gw_update_download():
-    """下载 FPK 到 /tmp/"""
+    """启动后台下载 FPK，立即返回。前端轮询 /progress 查进度"""
     import urllib.request as ur
     body = request.get_json(silent=True) or {}
     download_url = body.get("download_url", "")
     if not download_url:
         return jsonify({"ok": False, "error": "download_url required"}), 400
 
-    try:
-        # 文件名从 URL 提取
-        filename = download_url.split("/")[-1]
-        if not filename.endswith(".fpk"):
-            filename = "moogo-update.fpk"
-        tmp_path = os.path.join("/tmp", filename)
+    # 如果已经在下载中，不重复启动
+    if _download_status["status"] == "downloading":
+        return jsonify({"ok": True, "message": "已在下载中"})
 
-        # 尝试原始 URL 和镜像（github releases 下载国内可能慢）
+    filename = download_url.split("/")[-1]
+    if not filename.endswith(".fpk"):
+        filename = "moogo-update.fpk"
+    tmp_path = os.path.join("/tmp", filename)
+
+    # 重置状态
+    _download_status.update({
+        "status": "downloading", "progress": 0, "downloaded": 0,
+        "total": 0, "error": None, "path": tmp_path, "cancel": False,
+    })
+
+    def _do_download():
+        """后台下载线程"""
         urls_to_try = [
             download_url,
-            download_url.replace("https://github.com", "https://ghproxy.cc/https://github.com"),
-            download_url.replace("https://github.com", "https://mirror.ghproxy.com/https://github.com"),
+            download_url.replace("https://github.com", "https://ghproxy.net/https://github.com"),
+            download_url.replace("https://github.com", "https://gh.con.sh/https://github.com"),
         ]
-
         last_error = None
         for url in urls_to_try:
+            if _download_status["cancel"]:
+                _download_status["status"] = "cancelled"
+                return
             try:
                 req = ur.Request(url, headers={"User-Agent": "moogo/1.0"})
-                resp = ur.urlopen(req, timeout=120)
+                resp = ur.urlopen(req, timeout=30)
+                total = int(resp.headers.get("Content-Length", 0))
+                _download_status["total"] = total
+
+                downloaded = 0
                 with open(tmp_path, "wb") as f:
-                    f.write(resp.read())
+                    while True:
+                        if _download_status["cancel"]:
+                            f.close()
+                            os.remove(tmp_path)
+                            _download_status["status"] = "cancelled"
+                            return
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        _download_status["downloaded"] = downloaded
+                        if total > 0:
+                            _download_status["progress"] = round(downloaded * 100 / total)
+
                 size = os.path.getsize(tmp_path)
-                if size > 1000:  # 至少 1KB，避免下载到错误页面
-                    return jsonify({"ok": True, "path": tmp_path, "size": size})
+                if size > 1000:
+                    _download_status["status"] = "done"
+                    _download_status["progress"] = 100
+                    return
                 last_error = f"文件过小 ({size} bytes)"
             except Exception as e:
                 last_error = str(e)
                 continue
 
-        return jsonify({"ok": False, "error": last_error or "下载失败"}), 200
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 200
+        _download_status["status"] = "error"
+        _download_status["error"] = last_error or "下载失败"
+
+    thread = threading.Thread(target=_do_download, daemon=True)
+    thread.start()
+    return jsonify({"ok": True, "message": "下载已开始"})
+
+
+@app.route("/app/moogo/api/update/progress", methods=["GET"])
+def gw_update_progress():
+    """查询下载进度"""
+    return jsonify(dict(_download_status))
+
+
+@app.route("/app/moogo/api/update/cancel", methods=["POST"])
+def gw_update_cancel():
+    """取消下载"""
+    if _download_status["status"] == "downloading":
+        _download_status["cancel"] = True
+        return jsonify({"ok": True, "message": "取消中"})
+    return jsonify({"ok": False, "message": "当前不在下载中"})
 
 @app.route("/app/moogo/api/update/install", methods=["POST"])
 def gw_update_install():
@@ -813,22 +866,27 @@ def gw_update_install():
     body = request.get_json(silent=True) or {}
     fpk_path = body.get("path", "")
     if not fpk_path or not os.path.exists(fpk_path):
-        return jsonify({"ok": False, "error": "FPK file not found"}), 400
+        return jsonify({"ok": False, "error": "FPK file not found: " + str(fpk_path)}), 400
 
     try:
         # fork 子进程：延迟 1 秒后执行安装（让 HTTP 响应先发出去）
+        # 先停止当前应用，再安装，避免文件占用冲突
         script = f'''#!/bin/bash
 sleep 1
-appcenter-cli install-fpk "{fpk_path}" >> /tmp/moogo-update.log 2>&1
+# 尝试多种路径找到 appcenter-cli
+APPCENTER=$(which appcenter-cli 2>/dev/null || echo "/usr/local/bin/appcenter-cli")
+if [ ! -x "$APPCENTER" ]; then
+  APPCENTER="/usr/bin/appcenter-cli"
+fi
+echo "Using: $APPCENTER" > /tmp/moogo-update.log
+"$APPCENTER" install-fpk "{fpk_path}" >> /tmp/moogo-update.log 2>&1
 rm -f "{fpk_path}"
 '''
-        # 写临时脚本
         script_path = "/tmp/moogo-install.sh"
         with open(script_path, "w") as f:
             f.write(script)
         os.chmod(script_path, 0o755)
 
-        # 后台启动，不等待
         _subprocess.Popen(["bash", script_path],
                           stdout=_subprocess.DEVNULL,
                           stderr=_subprocess.DEVNULL,
