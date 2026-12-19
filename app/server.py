@@ -227,7 +227,7 @@ def main():
 # 应用信息
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 
 # 环境变量（由 cmd/main 注入）
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
@@ -705,7 +705,7 @@ GITHUB_API = "https://api.github.com/repos/wbc389561407/moogo/releases/latest"
 # GitHub API 国内镜像兜底（api.github.com 超时时使用）
 GITHUB_API_MIRRORS = [
     "https://api.github.com/repos/wbc389561407/moogo/releases/latest",
-    "https://ghapi.cc/https://api.github.com/repos/wbc389561407/moogo/releases/latest",
+    "https://ghproxy.net/https://api.github.com/repos/wbc389561407/moogo/releases/latest",
 ]
 _update_cache = {"data": None, "ts": 0}  # 5 分钟缓存
 
@@ -738,32 +738,32 @@ def gw_update_check():
     if not release or not release.get("tag_name"):
         return jsonify({"has_update": False, "error": last_error or "无法访问 GitHub"}), 200
 
-        tag = release.get("tag_name", "")  # v1.0.3
-        latest_version = tag.lstrip("v")
-        current_version = APP_VERSION
+    tag = release.get("tag_name", "")  # v1.0.4
+    latest_version = tag.lstrip("v")
+    current_version = APP_VERSION
 
-        # 找 FPK 下载地址
-        download_url = ""
-        for asset in release.get("assets", []):
-            if asset.get("name", "").endswith(".fpk"):
-                download_url = asset.get("browser_download_url", "")
-                break
+    # 找 FPK 下载地址
+    download_url = ""
+    for asset in release.get("assets", []):
+        if asset.get("name", "").endswith(".fpk"):
+            download_url = asset.get("browser_download_url", "")
+            break
 
-        release_notes = release.get("body", "") or ""
+    release_notes = release.get("body", "") or ""
 
-        has_update = (latest_version != current_version)
+    has_update = (latest_version != current_version)
 
-        result = {
-            "has_update": has_update,
-            "current_version": current_version,
-            "latest_version": latest_version,
-            "download_url": download_url,
-            "release_notes": release_notes,
-            "release_url": release.get("html_url", ""),
-        }
-        _update_cache["data"] = result
-        _update_cache["ts"] = now
-        return jsonify(result)
+    result = {
+        "has_update": has_update,
+        "current_version": current_version,
+        "latest_version": latest_version,
+        "download_url": download_url,
+        "release_notes": release_notes,
+        "release_url": release.get("html_url", ""),
+    }
+    _update_cache["data"] = result
+    _update_cache["ts"] = now
+    return jsonify(result)
 
 @app.route("/app/moogo/api/update/download", methods=["POST"])
 def gw_update_download():
