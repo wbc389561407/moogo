@@ -227,7 +227,7 @@ def main():
 # 应用信息
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.0.7"
+APP_VERSION = "1.0.8"
 
 # 环境变量（由 cmd/main 注入）
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
@@ -796,18 +796,24 @@ def gw_update_download():
     def _do_download():
         """后台下载线程"""
         urls_to_try = [
-            download_url,
-            download_url.replace("https://github.com", "https://ghproxy.net/https://github.com"),
-            download_url.replace("https://github.com", "https://gh.con.sh/https://github.com"),
+            (download_url, "GitHub"),
+            (download_url.replace("https://github.com", "https://ghproxy.net/https://github.com"), "ghproxy.net"),
+            (download_url.replace("https://github.com", "https://gh.con.sh/https://github.com"), "gh.con.sh"),
         ]
         last_error = None
-        for url in urls_to_try:
+        for url, source_name in urls_to_try:
             if _download_status["cancel"]:
                 _download_status["status"] = "cancelled"
                 return
             try:
+                _download_status["error"] = None
+                # 标记正在连接哪个源
+                _download_status["total"] = -1  # -1 表示正在连接
+                _download_status["downloaded"] = 0
+                _download_status["progress"] = 0
+
                 req = ur.Request(url, headers={"User-Agent": "moogo/1.0"})
-                resp = ur.urlopen(req, timeout=30)
+                resp = ur.urlopen(req, timeout=15)
                 total = int(resp.headers.get("Content-Length", 0))
                 _download_status["total"] = total
 
@@ -835,7 +841,7 @@ def gw_update_download():
                     return
                 last_error = f"文件过小 ({size} bytes)"
             except Exception as e:
-                last_error = str(e)
+                last_error = f"{source_name}: {e}"
                 continue
 
         _download_status["status"] = "error"

@@ -658,13 +658,15 @@
     var updateStage = 'idle';  // idle / checking / available / downloading / downloaded / installing / done / error
 
     async function checkUpdate() {
-      // 已有数据直接展示弹窗
+      // 打开弹窗
+      document.getElementById('update-overlay').classList.add('show');
+
+      // 已有数据直接展示
       if (updateData) {
         showUpdateModal(updateData);
         return;
       }
-      // 打开弹窗显示 loading
-      document.getElementById('update-overlay').classList.add('show');
+      // 显示 loading
       document.getElementById('update-body').innerHTML = '<div style="text-align:center;padding:20px"><div class="spinner"></div><div style="margin-top:8px;color:var(--muted)">正在检查...</div></div>';
       document.getElementById('update-btns').style.display = 'none';
       updateStage = 'checking';
@@ -679,6 +681,7 @@
     }
 
     function showUpdateModal(data) {
+      document.getElementById('update-overlay').classList.add('show');
       if (data.error) {
         showUpdateError(data.error);
         return;
@@ -693,8 +696,12 @@
             '<div style="font-size:15px;font-weight:600;color:var(--success)">发现新版本 v' + esc(data.latest_version) + '</div>' +
             '<div style="color:var(--muted);margin-top:4px">当前版本 v' + esc(data.current_version) + '</div>' +
           '</div>' +
-          (data.release_notes ? '<div style="background:var(--border-light);border-radius:6px;padding:12px;max-height:160px;overflow:auto;font-size:12px;color:var(--text);white-space:pre-wrap">' + esc(data.release_notes) + '</div>' : '') +
-          '<div style="margin-top:12px;font-size:11px;color:var(--muted)">更新将短暂重启服务，标签数据不会丢失</div>';
+          (data.release_notes ? '<div style="background:var(--border-light);border-radius:6px;padding:12px;max-height:140px;overflow:auto;font-size:12px;color:var(--text);white-space:pre-wrap">' + esc(data.release_notes) + '</div>' : '') +
+          '<div style="margin-top:12px;font-size:12px;line-height:2">' +
+            '<div>下载地址：<a href="' + esc(data.download_url) + '" target="_blank" rel="noopener" style="color:var(--primary);word-break:break-all">' + esc(data.download_url) + '</a></div>' +
+            '<div>发布页面：<a href="' + esc(data.release_url) + '" target="_blank" rel="noopener" style="color:var(--primary)">GitHub Release ↗</a></div>' +
+          '</div>' +
+          '<div style="margin-top:10px;font-size:11px;color:var(--muted)">点击「下载并安装」自动更新，或手动下载 FPK 后通过飞牛应用中心安装</div>';
         btns.style.display = 'flex';
         actionBtn.style.display = '';
         actionBtn.textContent = '下载并安装';
@@ -745,12 +752,12 @@
           // 展示进度条 UI
           document.getElementById('update-body').innerHTML =
             '<div style="padding:20px">' +
-              '<div style="font-size:13px;color:var(--muted);margin-bottom:12px">正在下载 FPK 安装包...</div>' +
+              '<div id="dl-status-text" style="font-size:13px;color:var(--muted);margin-bottom:12px">正在连接下载服务器...</div>' +
               '<div style="background:var(--border-light);border-radius:8px;height:24px;overflow:hidden;position:relative">' +
                 '<div id="dl-progress-bar" style="background:var(--primary);height:100%;width:0%;transition:width 0.3s;border-radius:8px"></div>' +
                 '<div id="dl-progress-text" style="position:absolute;top:0;left:0;right:0;text-align:center;line-height:24px;font-size:11px;font-weight:600;color:#fff;text-shadow:0 0 3px rgba(0,0,0,0.5)">0%</div>' +
               '</div>' +
-              '<div id="dl-size-text" style="font-size:11px;color:var(--muted);margin-top:6px;text-align:center">0 KB / ? KB</div>' +
+              '<div id="dl-size-text" style="font-size:11px;color:var(--muted);margin-top:6px;text-align:center"></div>' +
               '<div style="text-align:center;margin-top:14px"><button class="btn" style="color:var(--danger)" onclick="cancelDownload()">取消下载</button></div>' +
             '</div>';
 
@@ -773,20 +780,31 @@
           var bar = document.getElementById('dl-progress-bar');
           var txt = document.getElementById('dl-progress-text');
           var sz = document.getElementById('dl-size-text');
+          var st = document.getElementById('dl-status-text');
           if (!bar) { clearInterval(dlPollTimer); return; }  // UI 已被替换
 
           if (data.status === 'downloading') {
             var pct = data.progress || 0;
-            bar.style.width = pct + '%';
-            txt.textContent = Math.round(pct) + '%';
-            var dl = Math.round((data.downloaded || 0) / 1024);
-            var tot = data.total > 0 ? Math.round(data.total / 1024) : '?';
-            sz.textContent = dl + ' KB / ' + tot + ' KB';
+            if (data.total === -1 || data.total === 0) {
+              // 正在连接，还没开始传输
+              if (st) st.textContent = '正在连接下载服务器...';
+              bar.style.width = '0%';
+              txt.textContent = '...';
+              if (sz) sz.textContent = '';
+            } else {
+              if (st) st.textContent = '正在下载...';
+              bar.style.width = pct + '%';
+              txt.textContent = Math.round(pct) + '%';
+              var dl = Math.round((data.downloaded || 0) / 1024);
+              var tot = data.total > 0 ? Math.round(data.total / 1024) : '?';
+              if (sz) sz.textContent = dl + ' KB / ' + tot + ' KB';
+            }
           } else if (data.status === 'done') {
             clearInterval(dlPollTimer);
             dlPollTimer = null;
             bar.style.width = '100%';
             txt.textContent = '100%';
+            if (st) st.textContent = '下载完成';
             // 下载完成，开始安装
             updateStage = 'installing';
             updateData.fpk_path = data.path;
@@ -799,7 +817,7 @@
             clearInterval(dlPollTimer);
             dlPollTimer = null;
             updateStage = 'available';
-            showUpdateModal(updateData);  // 回到更新详情
+            showUpdateModal(updateData);
           }
         } catch(e) {}
       }, 800);
