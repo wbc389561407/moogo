@@ -227,7 +227,7 @@ def main():
 # 应用信息
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.0.4"
 
 # 环境变量（由 cmd/main 注入）
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
@@ -702,6 +702,11 @@ import subprocess as _subprocess
 import tempfile as _tempfile
 
 GITHUB_API = "https://api.github.com/repos/wbc389561407/moogo/releases/latest"
+# GitHub API 国内镜像兜底（api.github.com 超时时使用）
+GITHUB_API_MIRRORS = [
+    "https://api.github.com/repos/wbc389561407/moogo/releases/latest",
+    "https://ghapi.cc/https://api.github.com/repos/wbc389561407/moogo/releases/latest",
+]
 _update_cache = {"data": None, "ts": 0}  # 5 分钟缓存
 
 @app.route("/app/moogo/api/update/check", methods=["GET"])
@@ -709,19 +714,31 @@ def gw_update_check():
     """检查 GitHub 最新 release，比对版本号"""
     import urllib.request as ur
     now = time.time()
-    # 5 分钟缓存
-    if _update_cache["data"] and (now - _update_cache["ts"]) < 300:
+    # 5 分钟缓存（仅缓存成功结果）
+    if _update_cache["data"] and _update_cache["data"].get("has_update") is not None and "error" not in _update_cache["data"] and (now - _update_cache["ts"]) < 300:
         return jsonify(_update_cache["data"])
 
-    try:
-        req = ur.Request(GITHUB_API, headers={
-            "User-Agent": "moogo/1.0",
-            "Accept": "application/vnd.github+json",
-        })
-        resp = ur.urlopen(req, timeout=10)
-        release = json.loads(resp.read().decode("utf-8"))
+    # 依次尝试 GitHub API 和镜像
+    release = None
+    last_error = None
+    for api_url in GITHUB_API_MIRRORS:
+        try:
+            req = ur.Request(api_url, headers={
+                "User-Agent": "moogo/1.0",
+                "Accept": "application/vnd.github+json",
+            })
+            resp = ur.urlopen(req, timeout=8)
+            release = json.loads(resp.read().decode("utf-8"))
+            if release and release.get("tag_name"):
+                break
+        except Exception as e:
+            last_error = str(e)
+            continue
 
-        tag = release.get("tag_name", "")  # v1.0.2
+    if not release or not release.get("tag_name"):
+        return jsonify({"has_update": False, "error": last_error or "无法访问 GitHub"}), 200
+
+        tag = release.get("tag_name", "")  # v1.0.3
         latest_version = tag.lstrip("v")
         current_version = APP_VERSION
 
@@ -747,8 +764,6 @@ def gw_update_check():
         _update_cache["data"] = result
         _update_cache["ts"] = now
         return jsonify(result)
-    except Exception as e:
-        return jsonify({"has_update": False, "error": str(e)}), 200
 
 @app.route("/app/moogo/api/update/download", methods=["POST"])
 def gw_update_download():
@@ -766,13 +781,29 @@ def gw_update_download():
             filename = "moogo-update.fpk"
         tmp_path = os.path.join("/tmp", filename)
 
-        req = ur.Request(download_url, headers={"User-Agent": "moogo/1.0"})
-        resp = ur.urlopen(req, timeout=60)
-        with open(tmp_path, "wb") as f:
-            f.write(resp.read())
+        # 尝试原始 URL 和镜像（github releases 下载国内可能慢）
+        urls_to_try = [
+            download_url,
+            download_url.replace("https://github.com", "https://ghproxy.cc/https://github.com"),
+            download_url.replace("https://github.com", "https://mirror.ghproxy.com/https://github.com"),
+        ]
 
-        size = os.path.getsize(tmp_path)
-        return jsonify({"ok": True, "path": tmp_path, "size": size})
+        last_error = None
+        for url in urls_to_try:
+            try:
+                req = ur.Request(url, headers={"User-Agent": "moogo/1.0"})
+                resp = ur.urlopen(req, timeout=120)
+                with open(tmp_path, "wb") as f:
+                    f.write(resp.read())
+                size = os.path.getsize(tmp_path)
+                if size > 1000:  # 至少 1KB，避免下载到错误页面
+                    return jsonify({"ok": True, "path": tmp_path, "size": size})
+                last_error = f"文件过小 ({size} bytes)"
+            except Exception as e:
+                last_error = str(e)
+                continue
+
+        return jsonify({"ok": False, "error": last_error or "下载失败"}), 200
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 200
 
