@@ -1,0 +1,5 @@
+#!/bin/bash
+# upgrade_init — 升级前执行
+# 可用于数据备份、兼容性检查等
+
+exit 0

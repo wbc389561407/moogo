@@ -1,0 +1,21 @@
+#!/bin/bash
+# uninstall_init — 卸载前执行
+# wizard/uninstall 收集用户选择，参数通过环境变量 wizard_remove_data 传入
+
+if [ "$wizard_remove_data" = "true" ]; then
+  echo "用户选择清除数据，正在删除..." > "$TRIM_TEMP_LOGFILE"
+
+  if [ -n "$TRIM_PKGVAR" ] && [ -d "$TRIM_PKGVAR" ]; then
+    rm -rf "${TRIM_PKGVAR:?}/"*
+    echo "已清除数据目录: $TRIM_PKGVAR" >> "$TRIM_TEMP_LOGFILE"
+  fi
+
+  for d in /vol*/@appdata/moogo; do
+    if [ -d "$d" ]; then
+      rm -rf "${d:?}/"*
+      echo "已清除: $d" >> "$TRIM_TEMP_LOGFILE"
+    fi
+  done
+fi
+
+exit 0

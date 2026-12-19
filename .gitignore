@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# FPK build output
+*.fpk
+
+# Deploy scripts (local only)
+deploy_*.py
+probe_*.py
+check_*.py
+diag*.py
+verify_*.py
+test_*.py
+diff_*.py
+final_*.py
+
+# OS files
+.DS_Store
+Thumbs.db

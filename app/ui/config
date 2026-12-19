@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "moogo.Application": {
+      "title": "牛达 MooGo",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/moogo",
+      "gatewaySocket": "app.sock",
+      "url": "/app/moogo",
+      "allUsers": true
+    }
+  }
+}

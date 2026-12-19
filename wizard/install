@@ -1,0 +1,31 @@
+[
+  {
+    "stepTitle": "端口设置",
+    "items": [
+      {
+        "type": "text",
+        "field": "wizard_port",
+        "label": "导航页端口",
+        "initValue": "9800"
+      },
+      {
+        "type": "tips",
+        "helpText": "局域网通过此端口访问导航页"
+      }
+    ]
+  },
+  {
+    "stepTitle": "安全设置",
+    "items": [
+      {
+        "type": "text",
+        "field": "wizard_secret",
+        "label": "安全入口路径"
+      },
+      {
+        "type": "tips",
+        "helpText": "留空则直接访问首页。填写后需访问 http://IP:端口/安全入口 才能打开导航页"
+      }
+    ]
+  }
+]

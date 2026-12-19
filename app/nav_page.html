@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="/logo.png" type="image/png" />
+  <title>牛达 MooGo</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #0a0e1a; --bg2: #0f1626; --card: #131b2e; --card-h: #1a2440;
+      --text: #e2e8f0; --muted: #64748b; --dim: #475569;
+      --border: #1e293b; --border2: #334155;
+      --accent: #00d4ff; --accent-d: #0099cc; --accent-l: rgba(0,212,255,0.1);
+      --green: #22c55e; --green-l: rgba(34,197,94,0.15);
+      --red: #ef4444; --red-l: rgba(239,68,68,0.15);
+      --glow: 0 0 20px rgba(0,212,255,0.15);
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      background-image: radial-gradient(ellipse at top, rgba(0,212,255,0.04) 0%, transparent 60%);
+    }
+    /* ===== Header ===== */
+    .header {
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      padding: 0 28px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      position: sticky; top: 0; z-index: 100;
+      backdrop-filter: blur(12px);
+    }
+    .logo {
+      width: 36px; height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), #6366f1);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 18px; color: #fff;
+      box-shadow: var(--glow);
+    }
+    .brand { margin-left: 12px; }
+    .brand-name { font-size: 17px; font-weight: 700; letter-spacing: 0.5px; }
+    .brand-sub { font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; }
+    .header-right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+    /* 扫描指示器 */
+    .scan-indicator {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 12px; color: var(--muted);
+    }
+    .scan-dot { width: 8px; height: 8px; border-radius: 50%; transition: all 0.3s; }
+    .scan-dot.idle { background: var(--dim); }
+    .scan-dot.scanning { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1.5s infinite; }
+    .scan-dot.done { background: var(--green); }
+    .scan-dot.error { background: var(--red); }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.2; } }
+    /* 排序下拉 */
+    .sort-dropdown { position: relative; }
+    .sort-select {
+      background: var(--card); border: 1px solid var(--border2);
+      color: var(--text); padding: 7px 32px 7px 14px;
+      border-radius: 8px; font-size: 13px; cursor: pointer; outline: none;
+      appearance: none;
+      transition: border-color 0.2s;
+    }
+    .sort-select:hover { border-color: var(--accent); }
+    .sort-select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-l); }
+    .sort-arrow {
+      position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+      width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
+      border-top: 5px solid var(--muted); pointer-events: none;
+    }
+    /* ===== Main ===== */
+    .main { padding: 28px; max-width: 1280px; margin: 0 auto; }
+    /* 搜索栏 */
+    .search-wrap { margin-bottom: 24px; position: relative; }
+    .search-icon {
+      position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+      color: var(--dim); font-size: 14px;
+    }
+    .search-box {
+      width: 100%; padding: 12px 16px 12px 40px;
+      background: var(--card); border: 1px solid var(--border2);
+      border-radius: 10px; color: var(--text); font-size: 14px; outline: none;
+      transition: all 0.2s;
+    }
+    .search-box::placeholder { color: var(--dim); }
+    .search-box:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-l); }
+    /* 扫描结果提示（仅扫描完成时短暂显示） */
+    .scan-toast {
+      background: var(--green-l); border: 1px solid rgba(34,197,94,0.3);
+      color: var(--green); padding: 10px 16px; border-radius: 10px;
+      font-size: 13px; margin-bottom: 20px; display: none;
+    }
+    .scan-toast.show { display: block; }
+    /* 卡片网格 */
+    .nav-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 16px;
+    }
+    .nav-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      cursor: pointer;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      display: flex; align-items: center; gap: 14px;
+      position: relative; text-decoration: none; color: inherit;
+      overflow: hidden;
+    }
+    .nav-card::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      opacity: 0; transition: opacity 0.25s;
+    }
+    .nav-card:hover {
+      background: var(--card-h);
+      border-color: var(--border2);
+      transform: translateY(-3px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    .nav-card:hover::before { opacity: 1; }
+    /* 图标 — 大一点 */
+    .nav-icon {
+      width: 52px; height: 52px; border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; font-weight: 700; color: #fff; flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    }
+    .nav-icon img { width: 100%; height: 100%; border-radius: 14px; object-fit: cover; }
+    /* 文字区 */
+    .nav-body { flex: 1; min-width: 0; }
+    .nav-name {
+      font-size: 15px; font-weight: 600;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .nav-title {
+      font-size: 11px; color: var(--dim);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      margin-top: 2px;
+    }
+    .nav-remark { font-size: 11px; color: var(--accent); margin-top: 1px; }
+    /* 底部信息行 — 端口+访问次数，小字灰色 */
+    .nav-meta {
+      font-size: 10px; color: var(--dim);
+      margin-top: 4px; display: flex; gap: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    .nav-meta span { white-space: nowrap; }
+    .tag-new {
+      position: absolute; top: 10px; right: 10px;
+      background: var(--red); color: #fff;
+      font-size: 10px; padding: 2px 8px; border-radius: 10px;
+      font-weight: 600; box-shadow: 0 0 8px rgba(239,68,68,0.4);
+    }
+    /* 拖拽样式（自由排序模式） */
+    .nav-card.draggable { cursor: grab; user-select: none; -webkit-user-select: none; }
+    .nav-card.draggable:active { cursor: grabbing; }
+    /* 拖拽中的卡片：脱离文档流，跟着鼠标走 */
+    .nav-card.is-dragging {
+      position: fixed !important;
+      z-index: 300;
+      pointer-events: none;
+      cursor: grabbing;
+      transform: rotate(-1.2deg) scale(1.05) !important;
+      opacity: 0.95;
+      filter: brightness(1.08) saturate(1.05);
+      box-shadow: 0 40px 80px -30px rgba(0,0,0,0.9), 0 0 0 1.5px rgba(0,212,255,0.3), 0 0 40px -8px rgba(0,212,255,0.25);
+      transition: none;
+      will-change: transform;
+    }
+    /* ghost 占位符：留在原位置，虚线框 */
+    .drop-placeholder {
+      border-radius: 14px;
+      border: 1.5px dashed rgba(0,212,255,0.5);
+      background: rgba(0,212,255,0.06);
+      box-shadow: inset 0 0 24px -6px rgba(0,212,255,0.15);
+    }
+    /* 拖拽时其他卡片变暗 + 平滑移动 */
+    body.dragging .nav-card:not(.is-dragging) {
+      opacity: 0.35;
+      filter: saturate(0.5) brightness(0.8);
+      transition: transform 0.24s ease, opacity 0.16s ease, filter 0.16s ease;
+    }
+    body.dragging { cursor: grabbing; }
+    body.dragging a { pointer-events: none; }
+    .drag-hint {
+      font-size: 11px; color: var(--accent); margin-bottom: 16px;
+      display: none;
+    }
+    .drag-hint.show { display: block; }
+    /* 空状态 */
+    .empty {
+      text-align: center; padding: 80px 20px; color: var(--dim);
+    }
+    .empty-icon { font-size: 48px; margin-bottom: 12px; opacity: 0.2; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="logo"><img src="/logo.png" style="width:100%;height:100%;object-fit:contain"></div>
+    <div class="brand">
+      <div class="brand-name">牛达</div>
+      <div class="brand-sub">MooGo</div>
+    </div>
+    <div class="header-right">
+      <div class="scan-indicator">
+        <div class="scan-dot idle" id="scan-dot"></div>
+        <span id="scan-text">就绪</span>
+      </div>
+      <div class="sort-dropdown">
+        <select class="sort-select" id="sort-select" onchange="onSortChange()">
+          <option value="port">端口号排序</option>
+          <option value="click">点击次数排序</option>
+          <option value="seq">添加顺序排序</option>
+          <option value="custom">自由排序</option>
+        </select>
+        <div class="sort-arrow"></div>
+      </div>
+    </div>
+  </div>
+  <div class="main">
+    <div class="search-wrap">
+      <span class="search-icon">&#128269;</span>
+      <input class="search-box" placeholder="搜索服务..." oninput="renderNav()" id="search">
+    </div>
+    <div class="scan-toast" id="scan-toast"></div>
+    <div class="drag-hint" id="drag-hint">拖拽卡片可调整位置，释放后自动保存</div>
+    <div class="nav-grid" id="nav-grid"></div>
+  </div>
+  <script>
+    var navData = null;
+    var currentSort = 'port';
+    var pollTimer = null;
+
+    async function init() {
+      await loadConfig();
+    }
+
+    async function loadConfig() {
+      try {
+        var r = await fetch('/api/nav/config');
+        var j = await r.json();
+        navData = j.data;
+        currentSort = navData.sort_strategy || 'port';
+        document.getElementById('sort-select').value = currentSort;
+        renderNav();
+      } catch(e) {
+        document.getElementById('nav-grid').innerHTML = '<div class="empty"><div class="empty-icon">&#9888;</div>加载失败</div>';
+      }
+    }
+
+    function triggerScan() {
+      updateScanUI('scanning');
+      fetch('/api/nav/scan', {method: 'POST'})
+        .then(function(r) { return r.json(); })
+        .then(function(j) { startPolling(); })
+        .catch(function() { updateScanUI('idle'); });
+    }
+
+    function startPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async function() {
+        try {
+          var r = await fetch('/api/nav/scan/status');
+          var j = await r.json();
+          var s = j.status;
+          if (s.status === 'done') {
+            stopPolling();
+            updateScanUI('done');
+            if (s.new_count > 0) {
+              var el = document.getElementById('scan-toast');
+              el.textContent = '发现 ' + s.new_count + ' 个新服务（请在管理页面配置显示）';
+              el.classList.add('show');
+              setTimeout(function() { el.classList.remove('show'); }, 6000);
+            }
+            await loadConfig();
+          } else if (s.status === 'error') {
+            stopPolling();
+            updateScanUI('error');
+          }
+        } catch(e) {}
+      }, 2000);
+    }
+
+    function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+
+    function updateScanUI(st) {
+      var d = document.getElementById('scan-dot');
+      d.className = 'scan-dot ' + st;
+      var lbl = {idle: '就绪', scanning: '扫描中', done: '已更新', error: '扫描失败'};
+      document.getElementById('scan-text').textContent = lbl[st] || st;
+    }
+
+    async function onSortChange() {
+      currentSort = document.getElementById('sort-select').value;
+      await fetch('/api/nav/sort', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({strategy: currentSort})});
+      renderNav();
+    }
+
+    function renderNav() {
+      if (!navData) return;
+      var items = (navData.items || []).filter(function(i) { return i.visible !== false; });
+      var q = (document.getElementById('search').value || '').toLowerCase();
+      if (q) items = items.filter(function(i) {
+        return (i.name + i.title + i.remark + i.port).toLowerCase().indexOf(q) >= 0;
+      });
+      // 排序
+      if (currentSort === 'port') items.sort(function(a,b) { return a.port - b.port; });
+      else if (currentSort === 'click') items.sort(function(a,b) { return (b.click_count||0) - (a.click_count||0); });
+      else if (currentSort === 'seq') items.sort(function(a,b) { return (a.seq||0) - (b.seq||0); });
+      else if (currentSort === 'custom') items.sort(function(a,b) { return (a.custom_order||0) - (b.custom_order||0); });
+
+      // 显示拖拽提示
+      var isDraggable = (currentSort === 'custom' && !q);
+      document.getElementById('drag-hint').classList.toggle('show', isDraggable);
+
+      if (!items.length) {
+        document.getElementById('nav-grid').innerHTML = '<div class="empty"><div class="empty-icon">&#128268;</div>暂无服务</div>';
+        return;
+      }
+      var colors = ['#00d4ff','#22c55e','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#ec4899','#84cc16'];
+      var html = items.map(function(item) {
+        var color = colors[item.port % colors.length];
+        var ch = (item.name || '?')[0].toUpperCase();
+        var iconHtml = item.icon
+          ? '<div class="nav-icon"><img src="' + item.icon + '" onerror="this.style.display=\'none\';this.parentNode.textContent=\'' + ch + '\'"></div>'
+          : '<div class="nav-icon" style="background:' + color + '">' + ch + '</div>';
+        var dragAttr = isDraggable
+          ? ' onpointerdown="onPointerDown(event,\'' + item.id + '\')"'
+          : '';
+        return '<a class="nav-card' + (isDraggable ? ' draggable' : '') + '" data-id="' + item.id + '" href="' + item.url + '" target="_blank" rel="noopener" onclick="recordClick(\'' + item.id + '\')"' + dragAttr + '>' +
+          (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
+          iconHtml +
+          '<div class="nav-body">' +
+            '<div class="nav-name">' + esc(item.name) + '</div>' +
+            (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
+            (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
+            '<div class="nav-meta"><span>:' + item.port + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
+          '</div>' +
+        '</a>';
+      }).join('');
+      document.getElementById('nav-grid').innerHTML = html;
+    }
+
+    // ===== 拖拽处理（Pointer Events，放下后按 DOM 顺序重新编号）=====
+    var drag = null;
+
+    function onPointerDown(e, id) {
+      if (currentSort !== 'custom') return;
+      if (e.button !== 0 && e.pointerType !== 'touch') return;
+      var card = e.target.closest('.nav-card');
+      if (!card) return;
+
+      card.draggable = false; // <a> 默认可拖，禁掉
+
+      drag = {
+        id: id,
+        card: card,
+        startX: e.clientX,
+        startY: e.clientY,
+        rect: card.getBoundingClientRect(),
+        active: false,
+        ghost: null
+      };
+
+      card.setPointerCapture(e.pointerId);
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+    }
+
+    function startDrag() {
+      var d = drag;
+      d.active = true;
+
+      // ghost 占位符留在原位置
+      var ghost = document.createElement('div');
+      ghost.className = 'drop-placeholder';
+      ghost.style.minHeight = d.rect.height + 'px';
+      ghost.style.width = d.rect.width + 'px';
+      d.card.parentNode.insertBefore(ghost, d.card);
+      d.ghost = ghost;
+
+      // 卡片脱离文档流跟着鼠标
+      d.card.classList.add('is-dragging');
+      d.card.style.left = d.rect.left + 'px';
+      d.card.style.top = d.rect.top + 'px';
+      d.card.style.width = d.rect.width + 'px';
+      document.body.classList.add('dragging');
+    }
+
+    function onPointerMove(e) {
+      if (!drag) return;
+
+      if (!drag.active) {
+        if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
+        startDrag();
+      }
+
+      var d = drag;
+      // 卡片跟着鼠标
+      d.card.style.left = (e.clientX - d.rect.width * 0.5) + 'px';
+      d.card.style.top = (e.clientY - 20) + 'px';
+
+      // 遍历所有卡片找鼠标悬停的那个
+      var grid = document.getElementById('nav-grid');
+      var cards = grid.querySelectorAll('.nav-card:not(.is-dragging)');
+      var targetCard = null;
+
+      for (var i = 0; i < cards.length; i++) {
+        var r = cards[i].getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right &&
+            e.clientY >= r.top && e.clientY <= r.bottom) {
+          targetCard = cards[i];
+          break;
+        }
+      }
+
+      if (!targetCard) return;
+
+      // 鼠标在卡片上半→ghost插到它前面，下半→后面
+      var tRect = targetCard.getBoundingClientRect();
+      var before = e.clientY < tRect.top + tRect.height / 2;
+      if (before) {
+        grid.insertBefore(d.ghost, targetCard);
+      } else {
+        grid.insertBefore(d.ghost, targetCard.nextSibling);
+      }
+    }
+
+    async function onPointerUp(e) {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+
+      if (!drag) return;
+      var d = drag;
+      drag = null;
+
+      // 没真正拖 → 当点击
+      if (!d.active) return;
+
+      // 把卡片放回 ghost 的位置
+      if (d.ghost && d.ghost.parentNode) {
+        d.ghost.parentNode.insertBefore(d.card, d.ghost);
+        d.ghost.parentNode.removeChild(d.ghost);
+      }
+
+      // 清除拖拽样式
+      d.card.classList.remove('is-dragging');
+      d.card.style.left = '';
+      d.card.style.top = '';
+      d.card.style.width = '';
+      d.card.style.visibility = '';
+      document.body.classList.remove('dragging');
+
+      // 按 DOM 顺序收集所有卡片 id，提交给后端重新编号
+      var grid = document.getElementById('nav-grid');
+      var ids = [];
+      grid.querySelectorAll('.nav-card').forEach(function(card) {
+        if (card.dataset.id) ids.push(card.dataset.id);
+      });
+
+      if (ids.length > 1) {
+        try {
+          await fetch('/api/nav/reorder-all', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ids: ids})
+          });
+        } catch(err) {
+          console.error('reorder failed:', err);
+        }
+      }
+    }
+
+    function onPointerCancel() {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      if (!drag) return;
+      var d = drag;
+      drag = null;
+      if (d.active) {
+        if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+        d.card.classList.remove('is-dragging');
+        d.card.style.left = '';
+        d.card.style.top = '';
+        d.card.style.width = '';
+        d.card.style.visibility = '';
+        document.body.classList.remove('dragging');
+      }
+    }
+
+    function recordClick(id) {
+      fetch('/api/nav/click', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id})});
+      if (navData) {
+        var item = navData.items.find(function(i) { return i.id === id; });
+        if (item) {
+          item.click_count = (item.click_count || 0) + 1;
+          // 新增标签点击一次后改为正常
+          if (item.status === 'new') {
+            item.status = 'normal';
+            fetch('/api/nav/item', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id, status: 'normal'})});
+            renderNav();
+          }
+        }
+      }
+    }
+
+    function esc(s) {
+      if (!s) return '';
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    init();
+  </script>
+</body>
+</html>

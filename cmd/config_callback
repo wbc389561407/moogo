@@ -1,0 +1,5 @@
+#!/bin/bash
+# config_callback — 配置变更后执行
+# 可用于重启服务等
+
+exit 0

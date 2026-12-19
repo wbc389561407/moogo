@@ -1,0 +1,656 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+nasnav — nav_store.py
+导航标签持久化管理：JSON 文件读写 + 后台扫描比对 + 点击统计 + 图标获取保存
+
+数据文件: /vol1/@appdata/nasnav/nav_items.json (TRIM_PKGVAR)
+图标目录: /vol1/@appdata/nasnav/icons/
+
+图标获取优先级：
+  1. 飞牛应用 → 复制 /var/apps/<appname>/ICON_256.PNG 到 icons/port_<port>.png
+  2. Web favicon → 下载 http://<ip>:<port>/favicon.ico 保存到 icons/port_<port>.png
+  3. 都没有 → 前端用首字母彩色兜底
+"""
+
+import os
+import json
+import time
+import threading
+import shutil
+import urllib.request
+import ssl
+
+# ============================================================
+# 路径配置
+# ============================================================
+
+def _data_dir():
+    """获取持久化数据目录"""
+    d = os.environ.get("TRIM_PKGVAR")
+    if d:
+        try:
+            os.makedirs(d, exist_ok=True)
+            return d
+        except Exception:
+            pass
+    import glob
+    for cand in glob.glob("/vol*/@appdata/moogo"):
+        try:
+            os.makedirs(cand, exist_ok=True)
+            return cand
+        except Exception:
+            pass
+    return os.path.dirname(os.path.abspath(__file__))
+
+DATA_DIR = _data_dir()
+NAV_FILE = os.path.join(DATA_DIR, "nav_items.json")
+ICONS_DIR = os.path.join(DATA_DIR, "icons")
+
+# 确保图标目录存在
+try:
+    os.makedirs(ICONS_DIR, exist_ok=True)
+except Exception:
+    pass
+
+# 扫描状态（内存）
+_scan_status = {
+    "scan_id": None,
+    "status": "idle",
+    "started_at": None,
+    "finished_at": None,
+    "new_count": 0,
+    "total_count": 0,
+    "error": None,
+}
+_scan_lock = threading.Lock()
+
+
+# ============================================================
+# JSON 文件读写
+# ============================================================
+
+def _empty_data():
+    return {
+        "version": 1,
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "sort_strategy": "port",  # port / click / seq / custom
+        "categories": [{"id": "default", "name": "默认", "order": 0}],
+        "items": [],
+        "_next_seq": 1,  # 下一个流水号
+    }
+
+def load_nav_data():
+    """读取 nav_items.json，并动态更新 icon URL"""
+    try:
+        if not os.path.exists(NAV_FILE):
+            return None
+        with open(NAV_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        # 确保新字段存在（兼容旧数据）
+        if "sort_strategy" not in data:
+            data["sort_strategy"] = "port"
+        if "_next_seq" not in data:
+            data["_next_seq"] = max((i.get("seq", 0) for i in data.get("items", [])), default=0) + 1
+        for item in data.get("items", []):
+            port = item.get("port")
+            if port:
+                item["icon"] = _icon_url(port)
+            # 兼容旧数据补字段
+            if "seq" not in item:
+                item["seq"] = data["_next_seq"]
+                data["_next_seq"] += 1
+            if "custom_order" not in item:
+                item["custom_order"] = item.get("seq", 0)
+            if "visible" not in item:
+                item["visible"] = True  # 旧数据默认可见
+        return data
+    except Exception:
+        return None
+
+def save_nav_data(data):
+    data["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        with open(NAV_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+
+# ============================================================
+# 图标获取
+# ============================================================
+
+def _icon_filename(port):
+    """图标文件名"""
+    return f"port_{port}.png"
+
+def _icon_path(port):
+    """图标文件完整路径"""
+    return os.path.join(ICONS_DIR, _icon_filename(port))
+
+def _icon_url(port):
+    """图标 URL（前端通过 API 获取）"""
+    if os.path.exists(_icon_path(port)):
+        return f"/api/nav/icon/port_{port}.png"
+    return None
+
+def _try_fnos_app_icon(port, source_type, source_detail):
+    """方式1：飞牛应用图标 — 直接复制本地文件"""
+    if source_type != "fnos_app":
+        return False
+
+    # 从 source_detail 提取 appname（格式："飞牛应用 · <appname>"）
+    import re
+    m = re.search(r'飞牛应用 · (.+?)$', source_detail or "")
+    if not m:
+        return False
+    appname = m.group(1).strip()
+
+    # 尝试多个可能的图标路径
+    icon_candidates = [
+        f"/var/apps/{appname}/ICON_256.PNG",
+        f"/var/apps/{appname}/ICON.PNG",
+        f"/vol1/@appcenter/{appname}/ui/images/icon_256.png",
+        f"/vol1/@appcenter/{appname}/ui/images/icon_64.png",
+    ]
+
+    for src in icon_candidates:
+        if os.path.exists(src) and os.path.getsize(src) > 0:
+            try:
+                dst = _icon_path(port)
+                shutil.copy2(src, dst)
+                return True
+            except Exception:
+                continue
+
+    return False
+
+def _try_favicon_icon(port, protocol="http"):
+    """方式2：下载 favicon"""
+    if port == int(os.environ.get("NASNAV_PORT", "9800")):
+        return False  # 不下载自己的
+
+    # 先试 HTTP
+    for scheme in ("http", "https"):
+        try:
+            url = f"{scheme}://127.0.0.1:{port}/favicon.ico"
+            ctx = None
+            if scheme == "https":
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+            req = urllib.request.Request(url, method="GET")
+            req.add_header("User-Agent", "nasnav/1.0")
+            resp = urllib.request.urlopen(req, timeout=3, context=ctx)
+            if resp.status == 200:
+                data = resp.read()
+                if len(data) > 100:  # 太小的可能是空响应
+                    dst = _icon_path(port)
+                    with open(dst, "wb") as f:
+                        f.write(data)
+                    return True
+        except Exception:
+            continue
+
+    return False
+
+def fetch_icon(nav_item):
+    """获取单个标签的图标（优先飞牛应用 → favicon）
+
+    返回 True 如果成功获取/保存了图标
+    """
+    port = nav_item.get("port")
+    if not port:
+        return False
+
+    # 如果图标已存在且有效，跳过
+    icon_path = _icon_path(port)
+    if os.path.exists(icon_path) and os.path.getsize(icon_path) > 100:
+        return True
+
+    source_type = nav_item.get("source_type", "")
+    source_detail = nav_item.get("source_detail", "")
+
+    # 方式1：飞牛应用图标
+    if _try_fnos_app_icon(port, source_type, source_detail):
+        return True
+
+    # 方式2：favicon
+    if _try_favicon_icon(port):
+        return True
+
+    return False
+
+def fetch_icons_batch(items):
+    """批量获取图标（在线程池中执行）"""
+    for item in items:
+        try:
+            fetch_icon(item)
+        except Exception:
+            pass
+
+
+# ============================================================
+# 初始化 + 扫描比对
+# ============================================================
+
+def initialize_nav_data():
+    """第一次初始化：扫描端口，生成 JSON。首次扫描的标签默认 visible=true"""
+    import port_scanner
+    raw_items = port_scanner.get_nav_items()
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+
+    data = _empty_data()
+    seq = 1
+    for item in raw_items:
+        nav_item = _raw_to_nav_item(item, now, seq)
+        seq += 1
+        fetch_icon(nav_item)
+        nav_item["icon"] = _icon_url(nav_item["port"])
+        data["items"].append(nav_item)
+
+    data["_next_seq"] = seq
+    save_nav_data(data)
+    return data
+
+def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
+    if now is None:
+        now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    return {
+        "id": f"port_{raw['port']}",
+        "port": raw["port"],
+        "protocol": "https" if raw.get("url", "").startswith("https") else "http",
+        "url": raw.get("url", ""),
+        "name": raw.get("name", f"端口 {raw['port']}"),
+        "title": raw.get("title"),
+        "remark": "",
+        "category": "default",
+        "status": "normal",
+        "click_count": 0,
+        "last_clicked": None,
+        "added_at": now,
+        "source_type": raw.get("owner_type", ""),
+        "source_detail": raw.get("detail", ""),
+        "http_status": 200,
+        "icon": None,
+        "seq": seq,             # 添加顺序流水号
+        "custom_order": seq,     # 自定义位置（初始与 seq 一致）
+        "visible": visible,      # 是否显示在 9800 导航页
+    }
+
+def scan_and_merge():
+    """后台扫描 + 比对。新端口 visible=false（需在管理页确认），status=new"""
+    import port_scanner
+
+    data = load_nav_data()
+    if data is None:
+        data = initialize_nav_data()
+        return 0, len(data["items"])
+
+    raw_items = port_scanner.get_nav_items()
+    raw_by_port = {item["port"]: item for item in raw_items}
+
+    existing_ports = {item["port"] for item in data["items"]}
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    new_count = 0
+    new_items_to_fetch = []
+    next_seq = data.get("_next_seq", 1)
+
+    # 新端口加入（visible=False，需管理页确认）
+    for port, raw in raw_by_port.items():
+        if port not in existing_ports:
+            nav_item = _raw_to_nav_item(raw, now, seq=next_seq, visible=False)
+            next_seq += 1
+            nav_item["status"] = "new"
+            data["items"].append(nav_item)
+            new_count += 1
+            new_items_to_fetch.append(nav_item)
+
+    # 更新已有端口信息
+    for item in data["items"]:
+        if item["port"] in raw_by_port:
+            raw = raw_by_port[item["port"]]
+            item["title"] = raw.get("title")
+            item["source_type"] = raw.get("owner_type", item.get("source_type", ""))
+            item["source_detail"] = raw.get("detail", item.get("source_detail", ""))
+            # 更新图标 URL（可能之前没有）
+            if not item.get("icon"):
+                item["icon"] = _icon_url(item["port"])
+
+    # 标记离线
+    current_ports = set(raw_by_port.keys())
+    for item in data["items"]:
+        if item["port"] not in current_ports and item["status"] != "new":
+            item["status"] = "offline"
+
+    data["_next_seq"] = next_seq
+    save_nav_data(data)
+    if new_items_to_fetch:
+        icon_thread = threading.Thread(
+            target=fetch_icons_batch,
+            args=(new_items_to_fetch,),
+            daemon=True
+        )
+        icon_thread.start()
+
+    # 同时尝试给没有图标的已有端口补图标
+    missing_icons = [item for item in data["items"]
+                     if not item.get("icon") and item["status"] != "offline"]
+    if missing_icons:
+        icon_thread2 = threading.Thread(
+            target=fetch_icons_batch,
+            args=(missing_icons,),
+            daemon=True
+        )
+        icon_thread2.start()
+
+    return new_count, len(data["items"])
+
+
+# ============================================================
+# 扫描状态管理
+# ============================================================
+
+def start_background_scan():
+    with _scan_lock:
+        if _scan_status["status"] == "scanning":
+            return _scan_status["scan_id"]
+
+        scan_id = f"scan_{int(time.time())}"
+        _scan_status.update({
+            "scan_id": scan_id, "status": "scanning",
+            "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "finished_at": None, "new_count": 0,
+            "total_count": 0, "error": None,
+        })
+
+    def _do_scan():
+        try:
+            new_count, total_count = scan_and_merge()
+            with _scan_lock:
+                _scan_status.update({
+                    "status": "done",
+                    "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "new_count": new_count, "total_count": total_count,
+                })
+        except Exception as e:
+            with _scan_lock:
+                _scan_status.update({
+                    "status": "error",
+                    "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "error": str(e),
+                })
+
+    thread = threading.Thread(target=_do_scan, daemon=True)
+    thread.start()
+    return scan_id
+
+def get_scan_status():
+    with _scan_lock:
+        return dict(_scan_status)
+
+
+# ============================================================
+# 点击统计
+# ============================================================
+
+def record_click(item_id):
+    data = load_nav_data()
+    if not data:
+        return False
+    for item in data["items"]:
+        if item["id"] == item_id:
+            item["click_count"] = item.get("click_count", 0) + 1
+            item["last_clicked"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            save_nav_data(data)
+            return True
+    return False
+
+
+# ============================================================
+# 编辑标签
+# ============================================================
+
+def update_item(item_id, updates):
+    """更新标签信息"""
+    data = load_nav_data()
+    if not data:
+        return False
+    for item in data["items"]:
+        if item["id"] == item_id:
+            for key in ("name", "remark", "category", "status", "visible", "custom_order"):
+                if key in updates:
+                    item[key] = updates[key]
+            save_nav_data(data)
+            return True
+    return False
+
+def set_click_count(item_id, count):
+    """直接设置点击次数（管理页面编辑用）"""
+    data = load_nav_data()
+    if not data:
+        return False
+    for item in data["items"]:
+        if item["id"] == item_id:
+            item["click_count"] = count
+            save_nav_data(data)
+            return True
+    return False
+
+def create_item(name, url, port, remark="", visible=True):
+    """手动创建新标签"""
+    data = load_nav_data()
+    if not data:
+        data = _empty_data()
+
+    # 检查端口是否已存在
+    for item in data["items"]:
+        if item["port"] == port:
+            return False, "端口已存在"
+
+    next_seq = data.get("_next_seq", 1)
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+
+    item = {
+        "id": f"port_{port}",
+        "port": port,
+        "protocol": "https" if url.startswith("https") else "http",
+        "url": url,
+        "name": name,
+        "title": None,
+        "remark": remark,
+        "category": "default",
+        "status": "normal",
+        "click_count": 0,
+        "last_clicked": None,
+        "added_at": now,
+        "source_type": "manual",
+        "source_detail": "手动创建",
+        "http_status": 200,
+        "icon": None,
+        "seq": next_seq,
+        "custom_order": next_seq,
+        "visible": visible,
+    }
+    data["items"].append(item)
+    data["_next_seq"] = next_seq + 1
+    save_nav_data(data)
+    return True, item["id"]
+
+def delete_item(item_id):
+    """从 JSON 中删除标签（下次扫描到还会重新出现）"""
+    data = load_nav_data()
+    if not data:
+        return False
+    before = len(data["items"])
+    data["items"] = [i for i in data["items"] if i["id"] != item_id]
+    after = len(data["items"])
+    if after < before:
+        save_nav_data(data)
+        return True
+    return False
+
+def add_category(name):
+    data = load_nav_data()
+    if not data:
+        data = _empty_data()
+    for cat in data["categories"]:
+        if cat["name"] == name:
+            return cat["id"]
+    cat_id = f"cat_{int(time.time())}"
+    max_order = max((c.get("order", 0) for c in data["categories"]), default=0)
+    data["categories"].append({"id": cat_id, "name": name, "order": max_order + 1})
+    save_nav_data(data)
+    return cat_id
+
+
+# ============================================================
+# 图标文件服务
+# ============================================================
+
+def get_icon_path(filename):
+    """获取图标文件路径，供 server.py 的路由返回"""
+    path = os.path.join(ICONS_DIR, filename)
+    if os.path.exists(path):
+        return path
+    return None
+
+
+# ============================================================
+# 排序策略
+# ============================================================
+
+SORT_STRATEGIES = ("port", "click", "seq", "custom")
+SORT_LABELS = {
+    "port": "按端口号",
+    "click": "按点击次数",
+    "seq": "按添加先后",
+    "custom": "自定义位置",
+}
+
+def get_sort_strategy():
+    """获取当前排序策略"""
+    data = load_nav_data()
+    if data:
+        return data.get("sort_strategy", "port")
+    return "port"
+
+def set_sort_strategy(strategy):
+    """设置排序策略"""
+    if strategy not in SORT_STRATEGIES:
+        return False
+    data = load_nav_data()
+    if not data:
+        return False
+    data["sort_strategy"] = strategy
+    save_nav_data(data)
+    return True
+
+def sort_items(items, strategy):
+    """按策略排序标签列表"""
+    if strategy == "port":
+        return sorted(items, key=lambda x: x.get("port", 0))
+    elif strategy == "click":
+        return sorted(items, key=lambda x: x.get("click_count", 0), reverse=True)
+    elif strategy == "seq":
+        return sorted(items, key=lambda x: x.get("seq", 0))
+    elif strategy == "custom":
+        return sorted(items, key=lambda x: x.get("custom_order", 0))
+    return items
+
+def swap_custom_order(item_id, direction):
+    """交换两个标签的 custom_order（上移/下移，管理页面用）"""
+    data = load_nav_data()
+    if not data:
+        return False
+    items = [i for i in data["items"] if i.get("status") != "offline"]
+    items.sort(key=lambda x: x.get("custom_order", 0))
+    idx = None
+    for i, item in enumerate(items):
+        if item["id"] == item_id:
+            idx = i
+            break
+    if idx is None:
+        return False
+    if direction == "up" and idx > 0:
+        items[idx]["custom_order"], items[idx - 1]["custom_order"] = \
+            items[idx - 1]["custom_order"], items[idx]["custom_order"]
+        save_nav_data(data)
+        return True
+    elif direction == "down" and idx < len(items) - 1:
+        items[idx]["custom_order"], items[idx + 1]["custom_order"] = \
+            items[idx + 1]["custom_order"], items[idx]["custom_order"]
+        save_nav_data(data)
+        return True
+    return False
+
+def reorder_item(source_id, target_id):
+    """把 source 移动到 target 的位置，其余顺序后移（插入式拖拽）
+
+    算法：从有序列表中移除 source，插入到 target 位置，重新分配 custom_order。
+    """
+    data = load_nav_data()
+    if not data:
+        return False
+
+    # 只对非离线标签排序
+    items = [i for i in data["items"] if i.get("status") != "offline"]
+    offline = [i for i in data["items"] if i.get("status") == "offline"]
+    items.sort(key=lambda x: x.get("custom_order", 0))
+
+    # 找索引
+    src_idx = None
+    tgt_idx = None
+    for i, item in enumerate(items):
+        if item["id"] == source_id:
+            src_idx = i
+        if item["id"] == target_id:
+            tgt_idx = i
+
+    if src_idx is None or tgt_idx is None or src_idx == tgt_idx:
+        return False
+
+    # 移除 source，插入到 target 位置
+    item = items.pop(src_idx)
+    if src_idx < tgt_idx:
+        tgt_idx -= 1
+    items.insert(tgt_idx, item)
+
+    # 重新分配 custom_order
+    for i, it in enumerate(items):
+        it["custom_order"] = i + 1
+
+    # 合并回 data（items + offline）
+    data["items"] = items + offline
+    save_nav_data(data)
+    return True
+
+def reorder_all(ids):
+    """按给定的 id 顺序重新编号 custom_order（前端拖拽放下后调用）
+
+    ids: 排序后的 id 列表，如 ["port_80", "port_5666", ...]
+    """
+    data = load_nav_data()
+    if not data:
+        return False
+
+    items = data["items"]
+    # 构建有序列表
+    id_to_item = {item["id"]: item for item in items}
+    ordered = []
+    for i, item_id in enumerate(ids):
+        if item_id in id_to_item:
+            item = id_to_item[item_id]
+            item["custom_order"] = i + 1
+            ordered.append(item)
+
+    # 不在 ids 里的（离线等）追加到末尾
+    for item in items:
+        if item["id"] not in ids:
+            ordered.append(item)
+
+    data["items"] = ordered
+    save_nav_data(data)
+    return True

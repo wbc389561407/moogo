@@ -1,0 +1,208 @@
+# 牛达 MooGo
+
+> 飞牛 fnOS 专用一键导航 — 自动检测 NAS 上的应用与端口，生成导航页，局域网内一键直达所有 Web 服务。
+
+## 它解决什么问题
+
+飞牛 NAS 上装了很多应用（影视、下载器、Syncthing、Docker 容器……），每个都有不同的端口。要用的时候得记端口号、手动输地址，或者翻飞牛应用中心一个个找。
+
+**牛达**自动扫描所有监听端口，识别出是飞牛应用、Docker 容器还是系统服务，探测哪些有 Web 界面，然后生成一个导航页。局域网内手机、平板、电脑打开就能一键直达。
+
+## 功能
+
+### 端口检测引擎
+
+- 解析 `ss -tunlp` 获取所有监听端口、PID、进程
+- **三层识别**：
+  - **飞牛应用** — 通过 `/proc/<pid>/cmdline` 反查 `/var/apps/*/manifest`，获取应用真名和图标
+  - **Docker 容器** — 通过 `/proc/<pid>/cgroup` 匹配容器 ID，获取容器名和端口映射
+  - **系统服务** — 内置飞牛系统服务映射表（nginx、sshd、smbd 等）
+- **可达性分级**：对外（0.0.0.0）/ 容器网（172.x）/ 仅本机（127.0.0.1）
+- **Web 探测**：对对外端口尝试 HTTP/HTTPS 请求，提取网页标题，过滤非 Web 端口
+
+### 公开导航页（9800 端口）
+
+- 局域网内任何设备直接访问，无需登录飞牛
+- 科技风暗色 UI，卡片式展示
+- 标签数据持久化到 JSON 文件，打开秒加载
+- 后台扫描发现新端口后自动标记"NEW"
+- 新标签点击一次后自动转为正常状态
+- 4 种排序策略：
+  - **端口号排序** — 按端口号从小到大
+  - **点击次数排序** — 常用的排前面
+  - **添加顺序排序** — 先发现的排前面
+  - **自由排序** — 拖拽卡片自定义位置
+- 图标自动获取：飞牛应用图标 + favicon 下载
+- 安全入口保护（可选）
+
+### 管理页面（飞牛网关）
+
+- 嵌入飞牛桌面，需登录飞牛系统访问
+- **导航标签管理**（主功能）：
+  - 扫描新服务
+  - 批量选择 / 批量显示 / 批量隐藏 / 批量删除
+  - 手动创建标签（填 URL + 端口 + 名称）
+  - 编辑标签名称、备注、点击次数
+  - 控制每个标签是否显示在导航页
+- **端口检测**：
+  - 统计卡片（总端口数 / 对外 / Docker / 飞牛应用 / 系统服务等）
+  - 端口表格（协议 / 地址 / 端口 / 进程 / 来源 / 可达性 / Web 链接）
+  - 搜索 + 快速过滤
+- **飞牛应用列表**：
+  - 飞牛应用中心安装的应用
+  - Docker 容器列表
+
+### 安全入口
+
+安装时可配置安全入口路径：
+
+- **留空** — 直接访问 `http://IP:端口/` 打开导航页
+- **填写（如 `mypath`）** — `http://IP:端口/` 返回 `are you ok ?`，只有 `http://IP:端口/mypath` 才能打开导航页（设 24h cookie，API 请求放行）
+
+### 安装/卸载向导
+
+- **安装向导**：配置导航页端口 + 安全入口路径
+- **卸载向导**：选择是否清除导航配置数据（默认保留，重装恢复）
+
+## 技术架构
+
+```
+飞牛网关 (:5666)                         局域网 (:9800)
+    │                                       │
+    ▼                                       ▼
+/app/moogo → Unix Socket           TCP 端口 → public_app
+    │                                       │
+    ▼                                       ▼
+  app (Flask)                       public_app (Flask)
+  ├─ 端口检测（全功能）              ├─ 导航页（只读）
+  ├─ 导航标签管理                    ├─ /api/nav/config
+  ├─ 飞牛应用列表                    ├─ /api/nav/click
+  └─ 管理 API                        └─ 安全入口检查
+```
+
+- **Python 3 + Flask**（使用飞牛系统自带 Python 3.11，无需额外运行时）
+- **Unix Socket WSGI** — 自定义实现，不依赖 wsgiref.simple_server
+- **TCP 多线程** — `ThreadingMixIn` + `WSGIServer`，后台扫描不阻塞前端
+- **JSON 持久化** — 标签数据、排序策略、点击统计存在 `nav_items.json`
+- **前端独立 HTML** — `admin_page.html` / `nav_page.html`，无构建步骤
+
+## 文件结构
+
+```
+moogo/
+├── manifest                    # 应用身份：appname=moogo
+├── config/
+│   ├── privilege               # 权限：run-as=root
+│   └── resource                # 资源声明
+├── app/
+│   ├── server.py               # Flask 主服务 + WSGI + API 路由
+│   ├── port_scanner.py         # 端口检测引擎（ss 解析 + 三层识别）
+│   ├── nav_store.py            # 导航标签持久化管理 + 排序逻辑
+│   ├── admin_page.html         # 管理页面（飞牛网关）
+│   ├── nav_page.html           # 公开导航页（9800 端口）
+│   ├── logo.png                # 应用 logo
+│   └── ui/
+│       ├── config              # 桌面入口配置
+│       └── images/             # 桌面图标
+├── cmd/                        # 生命周期脚本
+│   ├── main                    # 启停脚本（含自动 pip install flask）
+│   ├── install_init/callback   # 安装前/后
+│   ├── upgrade_init/callback   # 升级前/后
+│   ├── uninstall_init/callback # 卸载前/后
+│   └── config_init/callback    # 配置前/后
+├── wizard/
+│   ├── install                 # 安装向导（端口 + 安全入口）
+│   └── uninstall               # 卸载向导（是否清除数据）
+├── ICON.PNG                    # 64x64 应用图标
+└── ICON_256.PNG                # 256x256 应用图标
+```
+
+## 安装
+
+### 方式一：飞牛应用中心
+
+1. 将 `moogo-1.0.1.fpk` 文件传到飞牛 NAS
+2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
+3. 选择 FPK 文件，按向导配置端口和安全入口
+
+### 方式二：SSH 命令行
+
+```bash
+scp moogo-1.0.1.fpk fnos@<飞牛IP>:/tmp/
+ssh fnos@<飞牛IP>
+sudo appcenter-cli install-fpk /tmp/moogo-1.0.1.fpk
+sudo appcenter-cli start moogo
+```
+
+## 使用
+
+| 访问方式 | 地址 | 需要登录 | 说明 |
+|----------|------|----------|------|
+| 飞牛桌面 | 点击「牛达 MooGo」图标 | 是 | 管理页面（端口检测 + 标签管理） |
+| 局域网导航页 | `http://<飞牛IP>:9800/` | 否 | 公开导航页（无安全入口时） |
+| 局域网导航页 | `http://<飞牛IP>:9800/<安全入口>` | 否 | 公开导航页（有安全入口时） |
+
+### 管理页面操作
+
+1. **导航标签 Tab** → 点击「扫描新服务」自动发现端口
+2. 新发现的标签默认不显示，勾选「显示」开启
+3. 可批量操作、编辑、删除、手动创建
+4. 切换排序策略（端口号 / 点击次数 / 添加顺序 / 自由排序）
+
+### 导航页操作
+
+- 打开 `http://<飞牛IP>:9800/` 或 `http://<飞牛IP>:9800/<安全入口>`
+- 点击卡片直接跳转到对应服务
+- 自由排序模式下可拖拽卡片调整位置
+- 新标签点击一次后自动转为正常状态
+
+## 开发
+
+### 环境要求
+
+- [fnpack](https://developer.fnnas.com/docs/cli/fnpack/) — FPK 打包工具
+- Python 3（开发用，飞牛设备自带 3.11）
+
+### 打包
+
+```bash
+cd moogo
+fnpack build --nosign
+```
+
+生成 `moogo.fpk`，可重命名为 `moogo-版本号.fpk`。
+
+### 本地测试
+
+```bash
+# 传到飞牛设备
+scp moogo.fpk fnos@<飞牛IP>:/tmp/
+ssh fnos@<飞牛IP>
+sudo appcenter-cli install-fpk /tmp/moogo.fpk
+sudo appcenter-cli start moogo
+```
+
+### 持久化数据
+
+```
+/vol1/@appdata/moogo/
+├── nav_items.json     # 标签数据 + 排序策略 + 点击统计
+├── icons/             # 下载的应用图标
+├── app.log            # 日志
+└── app.pid            # PID
+```
+
+## 系统要求
+
+- 飞牛 fnOS ≥ 1.1.3100
+- 架构：all（纯 Python，不分 x86/arm）
+
+## 作者
+
+**哈尔滨**
+
+GitHub: [https://github.com/wbc389561407](https://github.com/wbc389561407)
+
+## License
+
+MIT

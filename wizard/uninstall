@@ -1,0 +1,17 @@
+[
+  {
+    "stepTitle": "卸载确认",
+    "items": [
+      {
+        "type": "switch",
+        "field": "wizard_remove_data",
+        "label": "同时删除导航配置数据",
+        "initValue": "false"
+      },
+      {
+        "type": "tips",
+        "helpText": "勾选后清除所有标签、图标和排序数据。不勾选则保留配置，重装后自动恢复。"
+      }
+    ]
+  }
+]

@@ -1,0 +1,10 @@
+#!/bin/bash
+# install_callback — 安装后执行
+# 可用于初始化配置、迁移数据等
+
+# 确保持久数据目录存在
+if [ -n "$TRIM_PKGVAR" ]; then
+  mkdir -p "$TRIM_PKGVAR"
+fi
+
+exit 0

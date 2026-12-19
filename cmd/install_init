@@ -1,0 +1,5 @@
+#!/bin/bash
+# install_init — 安装前执行
+# 可用于预检查、创建必要目录等
+
+exit 0

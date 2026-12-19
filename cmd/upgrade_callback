@@ -1,0 +1,5 @@
+#!/bin/bash
+# upgrade_callback — 升级后执行
+# 可用于数据迁移、配置更新等
+
+exit 0
