@@ -15,6 +15,7 @@ import time
 import json
 import re
 import socket
+import ipaddress
 
 from flask import Flask, jsonify, request, Response, send_file
 from socketserver import ThreadingMixIn, UnixStreamServer
@@ -174,11 +175,6 @@ class ThreadingUnixWSGIServer(ThreadingMixIn, UnixStreamServer):
         os.chmod(socket_path, 0o666)
 
 
-class SilentWSGIHandler:
-    """占位（WSGIUnixHandler 已内联日志静默）"""
-    pass
-
-
 # ============================================================
 # 启动
 # ============================================================
@@ -220,7 +216,7 @@ def main():
     tcp_thread = threading.Thread(target=tcp_server.serve_forever, daemon=True)
     tcp_thread.start()
 
-    # 3. 启动自动扫描：启动时后台扫描一次 + 每小时定时扫描
+    # 3. 启动自动扫描：启动时后台扫描一次 + 每 12 小时定时扫描
     #    JSON 已存在则秒开页面，扫描在后台静默更新
     nav_store.start_auto_scan()
 
@@ -231,7 +227,7 @@ def main():
 # 应用信息
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.1.3"
+APP_VERSION = "1.1.6"
 
 # 环境变量（由 cmd/main 注入）
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
@@ -530,6 +526,24 @@ def gw_logo():
 public_app = Flask(__name__)
 
 @public_app.before_request
+def check_lan_only():
+    """限制 9800 端口仅局域网可访问，拒绝公网请求"""
+    remote = request.remote_addr or ""
+    # 本机回环直接放行
+    if remote in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+        return None
+    try:
+        ip = ipaddress.ip_address(remote)
+        # 私网地址（10.x / 172.16-31.x / 192.168.x）、链路本地、本机 — 放行
+        if ip.is_private or ip.is_loopback or ip.is_link_local:
+            return None
+    except ValueError:
+        pass
+    # 非局域网 IP，拒绝
+    return Response("Forbidden: LAN access only", status=403,
+                    content_type="text/plain; charset=utf-8")
+
+@public_app.before_request
 def check_secret():
     """安全入口：配置了 SECRET_PATH 后，只有访问安全入口路径才能打开导航页。
     有 cookie 时 API 请求放行，但页面入口仍需走安全入口路径。
@@ -598,12 +612,6 @@ def public_nav_config():
         data = nav_store.initialize_nav_data()
     return jsonify({"ok": True, "data": data})
 
-@public_app.route("/api/nav/scan", methods=["POST"])
-def public_nav_scan():
-    """触发后台扫描（异步），立即返回 scan_id"""
-    scan_id = nav_store.start_background_scan()
-    return jsonify({"ok": True, "scan_id": scan_id})
-
 @public_app.route("/api/nav/scan/status")
 def public_nav_scan_status():
     """查询扫描状态（前端轮询）"""
@@ -620,9 +628,29 @@ def public_nav_click():
     ok = nav_store.record_click(item_id)
     return jsonify({"ok": ok})
 
+@public_app.route("/api/nav/sort", methods=["POST"])
+def public_nav_sort():
+    """设置排序策略（受 before_request cookie 鉴权保护）"""
+    body = request.get_json(silent=True) or {}
+    strategy = body.get("strategy")
+    if not strategy:
+        return jsonify({"ok": False, "error": "strategy required"}), 400
+    ok = nav_store.set_sort_strategy(strategy)
+    return jsonify({"ok": ok})
+
+@public_app.route("/api/nav/reorder-all", methods=["POST"])
+def public_nav_reorder_all():
+    """按 DOM 顺序重新编号 custom_order（受 before_request cookie 鉴权保护）"""
+    body = request.get_json(silent=True) or {}
+    ids = body.get("ids")
+    if not ids or not isinstance(ids, list):
+        return jsonify({"ok": False, "error": "ids list required"}), 400
+    ok = nav_store.reorder_all(ids)
+    return jsonify({"ok": ok})
+
 @public_app.route("/api/nav/item", methods=["PUT"])
 def public_nav_update_item():
-    """编辑标签（改名/备注/分类/确认新增）"""
+    """编辑标签（受 before_request cookie 鉴权保护）"""
     body = request.get_json(silent=True) or {}
     item_id = body.get("id")
     if not item_id:
@@ -634,16 +662,6 @@ def public_nav_update_item():
     ok = nav_store.update_item(item_id, updates)
     return jsonify({"ok": ok})
 
-@public_app.route("/api/nav/category", methods=["POST"])
-def public_nav_add_category():
-    """新增分类"""
-    body = request.get_json(silent=True) or {}
-    name = body.get("name")
-    if not name:
-        return jsonify({"ok": False, "error": "name required"}), 400
-    cat_id = nav_store.add_category(name)
-    return jsonify({"ok": True, "id": cat_id})
-
 @public_app.route("/api/nav/icon/<filename>")
 def public_nav_icon(filename):
     """返回图标文件"""
@@ -651,75 +669,6 @@ def public_nav_icon(filename):
     if icon_path:
         return send_file(icon_path, mimetype="image/png")
     return Response("Not found", status=404)
-
-@public_app.route("/api/nav/sort", methods=["POST"])
-def public_nav_sort():
-    """设置排序策略"""
-    body = request.get_json(silent=True) or {}
-    strategy = body.get("strategy")
-    if not strategy:
-        return jsonify({"ok": False, "error": "strategy required"}), 400
-    ok = nav_store.set_sort_strategy(strategy)
-    return jsonify({"ok": ok})
-
-@public_app.route("/api/nav/reorder", methods=["POST"])
-def public_nav_reorder():
-    """自由排序：拖拽插入式重排（source_id 移到 target_id 位置）"""
-    body = request.get_json(silent=True) or {}
-    source_id = body.get("source_id")
-    target_id = body.get("target_id")
-    if source_id and target_id:
-        ok = nav_store.reorder_item(source_id, target_id)
-        return jsonify({"ok": ok})
-    item_id = body.get("id")
-    direction = body.get("direction")
-    if item_id and direction:
-        ok = nav_store.swap_custom_order(item_id, direction)
-        return jsonify({"ok": ok})
-    return jsonify({"ok": False, "error": "source_id and target_id required"}), 400
-
-@public_app.route("/api/nav/reorder-all", methods=["POST"])
-def public_nav_reorder_all():
-    """按 DOM 顺序重新编号 custom_order（拖拽放下后调用）"""
-    body = request.get_json(silent=True) or {}
-    ids = body.get("ids")
-    if not ids or not isinstance(ids, list):
-        return jsonify({"ok": False, "error": "ids list required"}), 400
-    ok = nav_store.reorder_all(ids)
-    return jsonify({"ok": ok})
-
-@public_app.route("/api/nav/click-set", methods=["POST"])
-def public_nav_click_set():
-    """直接设置点击次数（管理页面编辑用）"""
-    body = request.get_json(silent=True) or {}
-    item_id = body.get("id")
-    count = body.get("count", 0)
-    if not item_id:
-        return jsonify({"ok": False, "error": "id required"}), 400
-    ok = nav_store.set_click_count(item_id, int(count))
-    return jsonify({"ok": ok})
-
-@public_app.route("/api/nav/delete", methods=["POST"])
-def public_nav_delete():
-    """删除标签（从 JSON 中移除，下次扫描还会出现）"""
-    body = request.get_json(silent=True) or {}
-    item_id = body.get("id")
-    if not item_id:
-        return jsonify({"ok": False, "error": "id required"}), 400
-    ok = nav_store.delete_item(item_id)
-    return jsonify({"ok": ok})
-
-@public_app.route("/api/nav/create", methods=["POST"])
-def public_nav_create():
-    """手动创建标签"""
-    body = request.get_json(silent=True) or {}
-    name = body.get("name")
-    url = body.get("url")
-    port = body.get("port")
-    if not name or not url or not port:
-        return jsonify({"ok": False, "error": "name, url, port required"}), 400
-    ok, result = nav_store.create_item(name, url, int(port), body.get("remark", ""), body.get("visible", True), body.get("endpoints"))
-    return jsonify({"ok": ok, "id": result if ok else None, "error": result if not ok else None})
 
 
 # ============================================================

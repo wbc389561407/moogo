@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-nasnav — nav_store.py
+moogo — nav_store.py
 导航标签持久化管理：JSON 文件读写 + 后台扫描比对 + 点击统计 + 图标获取保存
 
-数据文件: /vol1/@appdata/nasnav/nav_items.json (TRIM_PKGVAR)
-图标目录: /vol1/@appdata/nasnav/icons/
+数据文件: /vol1/@appdata/moogo/nav_items.json (TRIM_PKGVAR)
+图标目录: /vol1/@appdata/moogo/icons/
 
 图标获取优先级：
   1. 飞牛应用 → 复制 /var/apps/<appname>/ICON_256.PNG 到 icons/port_<port>.png
@@ -313,11 +313,19 @@ def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
     }
 
 def scan_and_merge():
-    """后台扫描 + 比对。新端口 visible=False（需在管理页确认），status=new"""
+    """后台扫描 + 比对。新端口 visible=False（需在管理页确认），status=new
+
+    扫描前先通过 port_scanner.scan_all_ports(force=True) 通知 root 进程
+    重新采集 ss/docker/proc 数据（写 scanner_trigger → 等待采集完成），
+    再做 Web 探测和比对，确保拿到的是最新端口列表。
+    """
     import port_scanner
 
-    # 先在锁外做耗时的端口扫描（网络探测不涉及文件读写）
-    # get_nav_items() 返回通过 Web 探测的端口列表，用于发现新卡片和离线判定
+    # 先强制刷新采集数据：写 trigger 文件通知 root 进程重新采集，
+    # 等待 root 采集完毕后再做 Web 探测（最多等 30 秒）
+    port_scanner.scan_all_ports(force=True)
+
+    # get_nav_items() 从刚刷新的缓存中读取 Web 探测结果
     raw_items = port_scanner.get_nav_items()
     raw_by_port = {item["port"]: item for item in raw_items}
     current_ports = set(raw_by_port.keys())
@@ -440,15 +448,15 @@ def get_scan_status():
 
 
 # ============================================================
-# 自动定时扫描 — 启动时后台扫描 + 每小时自动扫描
+# 自动定时扫描 — 启动时后台扫描 + 每 12 小时自动扫描
 # ============================================================
-_AUTO_SCAN_INTERVAL = 3600  # 1 小时（秒）
+_AUTO_SCAN_INTERVAL = 43200  # 12 小时（秒）
 _auto_scan_thread = None
 _auto_scan_stop = threading.Event()
 
 
 def _auto_scan_loop():
-    """定时扫描循环：启动时立即扫描一次，之后每小时扫描一次"""
+    """定时扫描循环：启动时立即扫描一次，之后每 12 小时扫描一次"""
     # 启动时先等 3 秒（让服务端口先建好），再触发首次扫描
     time.sleep(3)
 

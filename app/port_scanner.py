@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-nasnav — port_scanner.py
+moogo — port_scanner.py
 端口检测引擎：扫描监听端口 + 三层归属识别 + 可达性分级 + Web 探测
 
 三层识别体系（参考 nasdash）：
-  1. 飞牛应用：cmdline 路径匹配 /vol*/@appcenter/<appname>/ → 读 manifest
-  2. Docker 容器：cgroup 匹配 docker-<id>.scope → docker-proxy cmdline 获取端口映射
+  1. 飞牛应用：cmdline 路径匹配 /vol*/@appcenter/<appname>/ -> 读 manifest
+  2. Docker 容器：cgroup 匹配 docker-<id>.scope -> docker-proxy cmdline 获取端口映射
   3. 系统服务：进程名映射表（smbd/nginx/sshd 等）
+
+数据来源：读取 scanner_worker.py（root 进程）写入的 scanner_data.json。
+手动触发扫描时写 scanner_trigger 文件，通知 root 进程重新采集。
 """
 
 import subprocess
@@ -18,14 +21,104 @@ import socket
 import ipaddress
 import urllib.request
 import urllib.error
+import json as _json
 
 # 自身端口（导航页不导航到自己）
 DIRECT_PORT = int(os.environ.get("NASNAV_PORT", "9800"))
 import ssl
 import glob
-import json as _json
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from functools import lru_cache
+
+# ============================================================
+# 特权采集数据读取 — 从 scanner_data.json 读取（root 进程写入）
+# 手动触发扫描时写 scanner_trigger 文件通知 root 进程采集
+# ============================================================
+_data_dir = os.environ.get("TRIM_PKGVAR", "/vol1/@appdata/moogo")
+SCANNER_DATA_FILE = os.path.join(_data_dir, "scanner_data.json")
+TRIGGER_FILE = os.path.join(_data_dir, "scanner_trigger")
+
+# 采集数据缓存（60 秒 TTL，基于文件 mtime 判断是否需要重新读）
+_collected_cache = {"data": None, "ts": 0, "mtime": 0}
+_COLLECT_TTL = 60
+
+# trigger 等待超时（秒）
+_TRIGGER_WAIT_TIMEOUT = 30
+_TRIGGER_POLL_INTERVAL = 1
+
+
+def _trigger_collection():
+    """写 trigger 文件，通知 scanner_worker 重新采集数据。
+
+    scanner_worker 轮询检测到该文件后执行采集，
+    采集完成后删除 trigger 文件。
+    """
+    try:
+        os.makedirs(os.path.dirname(TRIGGER_FILE), exist_ok=True)
+        with open(TRIGGER_FILE, "w") as f:
+            f.write(_json.dumps({"cmd": "collect", "ts": time.time()}))
+        # trigger 文件设 0666，root 可读+删
+        os.chmod(TRIGGER_FILE, 0o666)
+    except Exception:
+        pass
+
+
+def _wait_for_data_update(old_mtime):
+    """等待 scanner_data.json 文件更新（mtime 变化）。
+
+    scanner_worker 采集完成后会原子写入新文件，mtime 会变。
+    """
+    deadline = time.time() + _TRIGGER_WAIT_TIMEOUT
+    while time.time() < deadline:
+        try:
+            mtime = os.path.getmtime(SCANNER_DATA_FILE)
+            if mtime > old_mtime:
+                return True
+        except OSError:
+            pass
+        time.sleep(_TRIGGER_POLL_INTERVAL)
+    return False
+
+
+def _get_collected_data(force=False):
+    """读取 scanner_worker 写入的采集数据（带缓存）
+
+    force=True 时：
+      1. 记录当前文件 mtime
+      2. 写 trigger 文件通知 root 进程重新采集
+      3. 轮询等待文件更新（最多 30 秒）
+      4. 读取新数据
+
+    返回 dict:
+      ports: 端口列表
+      proc_data: PID -> {cmdline, cgroup}
+      docker_containers: 容器列表
+      docker_inspect: {ip_mapping, id_mapping}
+      fnos_apps: 飞牛应用列表
+    """
+    if not force and _collected_cache["data"] is not None:
+        age = time.time() - _collected_cache["ts"]
+        if age < _COLLECT_TTL:
+            return _collected_cache["data"]
+
+    if force:
+        # 记录旧 mtime，写 trigger，等待更新
+        try:
+            old_mtime = os.path.getmtime(SCANNER_DATA_FILE)
+        except OSError:
+            old_mtime = 0
+
+        _trigger_collection()
+        _wait_for_data_update(old_mtime)
+
+    # 读取数据文件
+    try:
+        with open(SCANNER_DATA_FILE, "r", encoding="utf-8") as f:
+            data = _json.load(f)
+        _collected_cache["data"] = data
+        _collected_cache["ts"] = time.time()
+        return data
+    except (FileNotFoundError, _json.JSONDecodeError, OSError):
+        return {"error": "scanner data not available yet"}
 
 # ============================================================
 # 缓存：飞牛应用 manifest 缓存（30 秒有效）
@@ -36,77 +129,23 @@ _FNOS_APPS_CACHE_TTL = 30
 
 
 # ============================================================
-# 1. 端口扫描 — ss -tunlp 解析
+# 1. 端口列表 — 从辅助进程获取（辅助进程以 root 调 ss -tunlp）
 # ============================================================
 
 def get_listening_ports():
-    """获取所有监听的 TCP/UDP 端口
+    """获取所有监听的 TCP/UDP 端口（通过辅助进程采集）
 
     返回 list of dict:
       proto, addr, port, state, pid, process, local_addr
     """
-    try:
-        result = subprocess.run(
-            ["ss", "-tunlp"],
-            capture_output=True, text=True, timeout=5
-        )
-    except Exception as e:
-        return [{"error": str(e)}]
+    data = _get_collected_data()
+    if not data or "error" in data:
+        err_msg = data.get("error", "scanner unavailable") if data else "scanner unavailable"
+        return [{"error": err_msg}]
 
-    ports = []
-    lines = result.stdout.strip().split("\n")
-
-    for line in lines[1:]:  # 跳过表头
-        parts = line.split()
-        if len(parts) < 6:
-            continue
-
-        proto = parts[0]             # tcp / udp / tcp6 / udp6
-        # recv_q = parts[1]
-        # send_q = parts[2]
-        local_addr = parts[4]        # 0.0.0.0:8080 或 [::]:8080 或 127.0.0.1:8080
-        # peer_addr = parts[5]
-
-        # 解析地址和端口
-        addr, port = _parse_addr_port(local_addr)
-        if port is None:
-            continue
-
-        # 提取 PID 和进程名
-        # ss -p 格式: users:(("process_name",pid=1234,fd=5))
-        # 同一端口可能有多个进程
-        detail = " ".join(parts[5:]) if len(parts) > 5 else ""
-        # 从第 6 列开始合并（因为 Peer Address 后面才是 Process 列）
-        detail = " ".join(parts[5:])  # 包含 Peer Address:Port 和 Process
-        # 实际 Process 在最后一个 users:(...) 中
-        users_match = re.findall(
-            r'users:\(\("([^"]+)",pid=(\d+),fd=(\d+)\)', detail
-        )
-
-        state = "LISTEN" if proto.startswith("tcp") else "UNCONN"
-
-        if users_match:
-            for proc_name, pid_str, fd in users_match:
-                ports.append({
-                    "proto": proto,
-                    "addr": addr,
-                    "port": port,
-                    "state": state,
-                    "pid": int(pid_str),
-                    "process": proc_name,
-                    "local_addr": local_addr,
-                })
-        else:
-            # 没有进程信息（可能权限不足）
-            ports.append({
-                "proto": proto,
-                "addr": addr,
-                "port": port,
-                "state": state,
-                "pid": None,
-                "process": None,
-                "local_addr": local_addr,
-            })
+    ports = data.get("ports", [])
+    if not ports:
+        return [{"error": "no ports data"}]
 
     return ports
 
@@ -148,25 +187,17 @@ def _parse_addr_port(local_addr):
 # ============================================================
 
 def _scan_fnos_apps():
-    """扫描 /var/apps/ 下所有已安装飞牛应用，建立 appname→info 映射"""
+    """扫描飞牛应用 manifest（通过辅助进程采集 /var/apps/）"""
     global _fnos_apps_cache, _fnos_apps_cache_time
 
     now = time.time()
     if _fnos_apps_cache and (now - _fnos_apps_cache_time) < _FNOS_APPS_CACHE_TTL:
         return _fnos_apps_cache
 
+    data = _get_collected_data()
     apps = {}
-    apps_dir = "/var/apps"
-    if not os.path.isdir(apps_dir):
-        return apps
-
-    for name in os.listdir(apps_dir):
-        manifest_path = os.path.join(apps_dir, name, "manifest")
-        if not os.path.isfile(manifest_path):
-            continue
-        info = _read_manifest(manifest_path, name)
-        if info:
-            apps[name] = info
+    if data and "error" not in data:
+        apps = data.get("fnos_apps", {})
 
     _fnos_apps_cache = apps
     _fnos_apps_cache_time = now
@@ -258,15 +289,22 @@ def identify_fnos_app(pid):
 
 
 def _read_proc_file(pid, filename):
-    """安全读取 /proc/<pid>/<filename>"""
-    try:
-        path = f"/proc/{pid}/{filename}"
-        with open(path, "r", encoding="latin-1", errors="ignore") as f:
-            if filename == "cmdline":
-                return f.read().replace("\x00", " ").strip()
-            return f.read().strip()
-    except (FileNotFoundError, PermissionError, ProcessLookupError):
+    """读取 /proc/<pid>/<filename>（通过辅助进程采集的 proc_data）"""
+    if not pid:
         return None
+    data = _get_collected_data()
+    if not data or "error" in data:
+        return None
+    proc_data = data.get("proc_data", {})
+    info = proc_data.get(str(pid))
+    if not info:
+        return None
+    val = info.get(filename)
+    if val is None:
+        return None
+    if filename == "cmdline":
+        return val.strip() if val else ""
+    return val.strip() if val else None
 
 
 # ============================================================
@@ -302,8 +340,8 @@ def identify_docker_container(pid):
 
 
 def _get_docker_container_info(container_id):
-    """通过 docker inspect 获取容器信息（优先用批量缓存，未命中才单独 inspect）"""
-    # 优先从批量缓存中查找
+    """通过容器 ID 获取容器信息（从辅助进程采集的批量缓存中查找）"""
+    # 从批量缓存中查找
     cid_mapping = _get_container_id_mapping()
     if container_id in cid_mapping:
         info = cid_mapping[container_id]
@@ -317,37 +355,15 @@ def _get_docker_container_info(container_id):
             "status": info.get("status", ""),
         }
 
-    # 缓存未命中（容器可能刚启动），单独 inspect 兜底
-    try:
-        result = subprocess.run(
-            ["docker", "inspect",
-             "--format", "{{.Name}}|{{.Config.Image}}|{{.State.Status}}|{{.Config.ExposedPorts}}",
-             container_id],
-            capture_output=True, text=True, timeout=5
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            parts = result.stdout.strip().split("|")
-            name = parts[0].lstrip("/") if parts else container_id
-            image = parts[1] if len(parts) > 1 else ""
-            status = parts[2] if len(parts) > 2 else ""
-            return {
-                "type": "docker",
-                "name": name,
-                "icon": None,
-                "detail": f"Docker 容器 · {image}" if image else "Docker 容器",
-                "container_id": container_id,
-                "image": image,
-                "status": status,
-            }
-    except Exception:
-        pass
-
+    # 缓存未命中，返回基本信息（不再直接调 docker inspect，避免特权操作）
     return {
         "type": "docker",
         "name": f"容器 {container_id}",
         "icon": None,
         "detail": f"Docker 容器 · {container_id}",
         "container_id": container_id,
+        "image": "",
+        "status": "",
     }
 
 
@@ -422,62 +438,20 @@ def _get_container_id_mapping():
 
 
 def _refresh_container_cache():
-    """批量 docker inspect，同时刷新 IP 映射和 container_id 映射"""
+    """从辅助进程获取 Docker 容器信息（批量 docker inspect）"""
     global _container_ip_cache, _container_id_cache, _container_cache_time
 
     now = time.time()
     if (_container_ip_cache or _container_id_cache) and (now - _container_cache_time) < _CONTAINER_CACHE_TTL:
         return
 
+    data = _get_collected_data()
     ip_mapping = {}
     id_mapping = {}
-    try:
-        # 先拿到所有容器 ID
-        ids_result = subprocess.run(
-            ["docker", "ps", "-q"],
-            capture_output=True, text=True, timeout=5
-        )
-        cids = [c.strip() for c in ids_result.stdout.strip().split("\n") if c.strip()]
-        if not cids:
-            _container_ip_cache = ip_mapping
-            _container_id_cache = id_mapping
-            _container_cache_time = now
-            return
-
-        # 一次 inspect 全部容器（同时拿 ID、名称、镜像、状态、IP）
-        result = subprocess.run(
-            ["docker", "inspect",
-             "--format",
-             "{{.Id}}|{{.Name}}|{{.Config.Image}}|{{.State.Status}}|{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
-             *cids],
-            capture_output=True, text=True, timeout=10
-        )
-        if result.returncode == 0:
-            for line in result.stdout.strip().split("\n"):
-                line = line.strip()
-                if not line:
-                    continue
-                parts = line.split("|")
-                if len(parts) < 4:
-                    continue
-                full_id = parts[0]        # 完整容器 ID（64 字符）
-                name = parts[1].lstrip("/")
-                image = parts[2]
-                status = parts[3]
-                ips_str = parts[4].strip() if len(parts) > 4 else ""
-
-                container_info = {"name": name, "image": image, "status": status}
-
-                # 短 ID（12 字符）→ info 映射
-                short_id = full_id[:12]
-                id_mapping[short_id] = container_info
-
-                # IP → info 映射
-                for ip in ips_str.split():
-                    if ip:
-                        ip_mapping[ip] = {"name": name, "image": image}
-    except Exception:
-        pass
+    if data and "error" not in data:
+        docker_inspect = data.get("docker_inspect", {})
+        ip_mapping = docker_inspect.get("ip_mapping", {})
+        id_mapping = docker_inspect.get("id_mapping", {})
 
     _container_ip_cache = ip_mapping
     _container_id_cache = id_mapping
@@ -485,76 +459,11 @@ def _refresh_container_cache():
 
 
 def get_docker_containers():
-    """获取所有运行中的 Docker 容器及端口映射"""
-    try:
-        result = subprocess.run(
-            ["docker", "ps", "--format",
-             "{{.ID}}|{{.Names}}|{{.Ports}}|{{.Image}}|{{.Status}}"],
-            capture_output=True, text=True, timeout=5
-        )
-        containers = []
-        for line in result.stdout.strip().split("\n"):
-            if not line:
-                continue
-            parts = line.split("|")
-            cid = parts[0]
-            name = parts[1] if len(parts) > 1 else ""
-            ports_raw = parts[2] if len(parts) > 2 else ""
-            image = parts[3] if len(parts) > 3 else ""
-            status = parts[4] if len(parts) > 4 else ""
-
-            containers.append({
-                "id": cid,
-                "name": name,
-                "image": image,
-                "status": status,
-                "ports_raw": ports_raw,
-                "port_mappings": _parse_docker_ports(ports_raw),
-            })
-        return containers
-    except Exception:
+    """获取所有运行中的 Docker 容器及端口映射（通过辅助进程采集）"""
+    data = _get_collected_data()
+    if not data or "error" in data:
         return []
-
-
-def _parse_docker_ports(ports_str):
-    """解析 docker ps 的端口映射字符串"""
-    mappings = []
-    if not ports_str or ports_str == "<no ports>":
-        return mappings
-
-    for part in ports_str.split(", "):
-        part = part.strip()
-        # 0.0.0.0:8080->80/tcp
-        m = re.match(r'([\d.]+):(\d+)->(\d+)/(\w+)', part)
-        if m:
-            mappings.append({
-                "host_addr": m.group(1),
-                "host_port": int(m.group(2)),
-                "container_port": int(m.group(3)),
-                "proto": m.group(4),
-            })
-        else:
-            # :::8080->80/tcp
-            m = re.match(r':::(\d+)->(\d+)/(\w+)', part)
-            if m:
-                mappings.append({
-                    "host_addr": "::",
-                    "host_port": int(m.group(1)),
-                    "container_port": int(m.group(2)),
-                    "proto": m.group(3),
-                })
-            else:
-                # 仅容器内部端口: 80/tcp
-                m = re.match(r'(\d+)/(\w+)', part)
-                if m:
-                    mappings.append({
-                        "host_addr": None,
-                        "host_port": None,
-                        "container_port": int(m.group(1)),
-                        "proto": m.group(2),
-                    })
-
-    return mappings
+    return data.get("docker_containers", [])
 
 
 # ============================================================
@@ -689,23 +598,6 @@ def classify_reachability(addr, proto):
 # ============================================================
 # 7. Web 端口探测
 # ============================================================
-
-# 常见 Web 端口范围
-WEB_PORTS_KNOWN = {
-    80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
-    443, 444, 445,
-    1080, 3000, 3001, 3002, 3030,
-    4443, 4567, 5000, 5001, 5443, 5555,
-    6666, 7000, 7001, 7080,
-    8000, 8001, 8002, 8003, 8004, 8005, 8006, 8008, 8009, 8010,
-    8080, 8081, 8082, 8083, 8084, 8085, 8086, 8088, 8090,
-    8443, 8444, 8888, 8889, 9000, 9001, 9009, 9090, 9091,
-    9999, 18080,
-}
-
-# 飞牛常见 Web 端口
-FNOS_WEB_PORTS = {80, 443, 5666, 5667, 9990, 8005, 8384, 5166, 5140, 18080}
-
 
 def probe_web_port(addr, port):
     """探测端口是否提供 HTTP/HTTPS 服务
@@ -843,6 +735,10 @@ def scan_all_ports(force=False):
         age = time.time() - _scan_cache["ts"]
         if age < _SCAN_CACHE_TTL:
             return _scan_cache["data"]
+
+    # 强制扫描时，先刷新辅助进程采集缓存（强制拉取最新端口/Docker/proc 数据）
+    if force:
+        _get_collected_data(force=True)
 
     data = _do_scan_all_ports()
 

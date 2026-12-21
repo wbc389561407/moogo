@@ -1,7 +1,17 @@
 #!/bin/bash
 # ============================================================
-# nasnav — cmd/main  启停与状态检查
+# moogo — cmd/main  启停与状态检查
 # ============================================================
+# 架构：双进程隔离，文件触发采集
+#   1. scanner_worker.py — 特权采集辅助进程（以 root 运行）
+#      只做数据采集（ss/docker/proc），不监听任何端口/Socket
+#      轮询 scanner_trigger 文件，检测到则采集写入 scanner_data.json
+#      每天定时采集一次，启动时立即采集一次
+#   2. server.py — 页面服务进程（以普通用户 moogo 运行）
+#      监听 TCP 端口 + Unix Socket
+#      读 scanner_data.json 获取采集数据
+#      手动扫描时写 scanner_trigger 文件通知 root 进程
+#
 # 环境变量（飞牛注入）:
 #   TRIM_APPDEST  — 应用安装目录（target 链接）
 #   TRIM_PKGVAR   — 持久数据目录（var 链接，重装不丢）
@@ -11,6 +21,7 @@
 
 LOG_FILE="${TRIM_PKGVAR}/app.log"
 PID_FILE="${TRIM_PKGVAR}/app.pid"
+SCANNER_PID_FILE="${TRIM_PKGVAR}/scanner.pid"
 
 # Python 运行时（飞牛系统自带 Python 3.11）
 PYTHON_BIN="/usr/bin/python3"
@@ -23,6 +34,9 @@ GATEWAY_PREFIX="/app/moogo"
 NASNAV_PORT="${wizard_port:-${NASNAV_PORT:-9800}}"
 # 安全入口路径（向导优先，留空则不启用）
 NASNAV_SECRET="${wizard_secret:-${NASNAV_SECRET:-}}"
+
+# 页面服务运行用户（与 config/privilege 中的 username 一致）
+APP_USER="moogo"
 
 # ============================================================
 # 辅助函数
@@ -38,18 +52,40 @@ check_process() {
   kill -0 "$pid" 2>/dev/null
 }
 
+# 确保 moogo 用户存在（兜底：install_callback 已创建，这里做安全网）
+ensure_user() {
+  if ! id "$APP_USER" >/dev/null 2>&1; then
+    useradd --system --no-create-home --shell /usr/sbin/nologin "$APP_USER" 2>/dev/null || true
+  fi
+}
+
 # ============================================================
-# 状态检查
+# 状态检查（检查页面服务进程）
+# 飞牛 appcenter 约定：exit 0 = 运行中（显示"打开"），exit 3 = 未运行（显示"停止"）
 # ============================================================
 status_app() {
+  # 1. 先检查 PID 文件
   if [ -f "$PID_FILE" ]; then
     local pid
     pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
     if [ -n "$pid" ] && check_process "$pid"; then
       return 0
     fi
+    # PID 文件中的进程已失效，清理
     rm -f "$PID_FILE"
   fi
+
+  # 2. 兜底：通过 pgrep 查找实际的 python server.py 进程
+  # 这样即使 PID 文件丢失或 PID 不准确，也能正确识别运行状态
+  local real_pid
+  real_pid="$(pgrep -f "python3.*server\.py" -u "$APP_USER" 2>/dev/null | head -1)"
+  if [ -n "$real_pid" ]; then
+    # 重新写入 PID 文件，修复状态
+    echo "$real_pid" > "$PID_FILE"
+    log_msg "status: re-attached PID=$real_pid (pidfile was stale)"
+    return 0
+  fi
+
   return 1
 }
 
@@ -62,10 +98,13 @@ start_app() {
     return 0
   fi
 
-  log_msg "=== Starting nasnav ==="
+  log_msg "=== Starting moogo ==="
 
   # 确保日志目录存在
   mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null
+
+  # 确保 moogo 用户存在
+  ensure_user
 
   # 确保 Flask 已安装（飞牛 Debian 12 需要 --break-system-packages）
   if ! "$PYTHON_BIN" -c "import flask" 2>/dev/null; then
@@ -79,76 +118,177 @@ start_app() {
     log_msg "Flask installed"
   fi
 
+  # ----------------------------------------------------------
+  # 1. 设置数据目录权限
+  # ----------------------------------------------------------
+  # 递归设置持久数据目录属于 moogo 用户
+  # scanner_data.json 由 root 写（0644），moogo 可读
+  # scanner_trigger 由 moogo 写（0666），root 可读+删
+  # nav_items.json / icons/ 由 moogo 读写
+  chown -R "$APP_USER:$APP_USER" "${TRIM_PKGVAR}" 2>/dev/null || true
+  # 确保 Socket 目录可写（app.sock 在 APP_DIR 下）
+  chown "$APP_USER:$APP_USER" "${APP_DIR}" 2>/dev/null || true
+
+  # ----------------------------------------------------------
+  # 2. 启动特权采集辅助进程（以 root 运行）
+  # ----------------------------------------------------------
+  log_msg "Starting scanner worker (root)..."
+
+  TRIM_PKGVAR="${TRIM_PKGVAR}" \
+    "$PYTHON_BIN" "${APP_DIR}/scanner_worker.py" >> "$LOG_FILE" 2>&1 &
+
+  local scanner_pid=$!
+  echo "$scanner_pid" > "$SCANNER_PID_FILE"
+
+  # 等待 scanner_data.json 生成（最多 10 秒，root 采集需要时间）
+  local count=0
+  while [ ! -f "${TRIM_PKGVAR}/scanner_data.json" ] && [ "$count" -lt 20 ]; do
+    sleep 0.5
+    count=$((count + 1))
+  done
+
+  if [ -f "${TRIM_PKGVAR}/scanner_data.json" ]; then
+    log_msg "Scanner worker ready, PID=$scanner_pid"
+  else
+    log_msg "WARNING: Scanner worker data file not created within 10s, continuing anyway"
+    # 不 return 1，因为 scanner_worker 可能在采集慢的情况还没写完
+    # server.py 会处理数据文件不存在的情况
+  fi
+
+  # ----------------------------------------------------------
+  # 3. 启动页面服务进程（以普通用户 moogo 运行）
+  # ----------------------------------------------------------
+  log_msg "Starting web server (user=$APP_USER)..."
+
   # 清理残留 Socket
   rm -f "$SOCKET_PATH"
 
-  # 启动应用
-  GATEWAY_PREFIX="$GATEWAY_PREFIX" \
-  SOCKET_PATH="$SOCKET_PATH" \
-  APP_DIR="$APP_DIR" \
-  NASNAV_PORT="$NASNAV_PORT" \
-  NASNAV_SECRET="$NASNAV_SECRET" \
-  "$PYTHON_BIN" "${APP_DIR}/server.py" >> "$LOG_FILE" 2>&1 &
+  # 以普通用户启动页面服务
+  # 关键：用 setsid + exec 确保 su 不留在进程链中，
+  # $! 拿到的就是最终的 python 进程 PID（status 检查依赖此 PID）
+  setsid su -s /bin/bash "$APP_USER" -c \
+    "export GATEWAY_PREFIX='$GATEWAY_PREFIX' SOCKET_PATH='$SOCKET_PATH' APP_DIR='$APP_DIR' NASNAV_PORT='$NASNAV_PORT' NASNAV_SECRET='$NASNAV_SECRET' TRIM_PKGVAR='$TRIM_PKGVAR'; exec '$PYTHON_BIN' '${APP_DIR}/server.py'" \
+    >> "$LOG_FILE" 2>&1 &
 
   local pid=$!
   echo "$pid" > "$PID_FILE"
 
-  # 等待 Socket 就绪（最多 5 秒）
-  local count=0
-  while [ ! -S "$SOCKET_PATH" ] && [ "$count" -lt 10 ]; do
+  # 等待 Socket 就绪（最多 10 秒，pip 安装首次启动可能较慢）
+  count=0
+  while [ ! -S "$SOCKET_PATH" ] && [ "$count" -lt 20 ]; do
     sleep 0.5
     count=$((count + 1))
   done
 
   if [ -S "$SOCKET_PATH" ]; then
-    log_msg "Started, PID=$pid, Socket=$SOCKET_PATH"
-    return 0
+    # 验证 PID 进程确实存活（setsid 下 $! 可能是 session leader）
+    if check_process "$pid"; then
+      log_msg "Web server started, PID=$pid, Socket=$SOCKET_PATH"
+      return 0
+    else
+      # PID 已退出，尝试用 pgrep 找到实际的 python server.py 进程
+      local real_pid
+      real_pid="$(pgrep -f "python3.*server.py" -u "$APP_USER" | head -1)"
+      if [ -n "$real_pid" ]; then
+        echo "$real_pid" > "$PID_FILE"
+        log_msg "Web server started (reattached), PID=$real_pid, Socket=$SOCKET_PATH"
+        return 0
+      else
+        log_msg "ERROR: PID $pid exited and no python server.py process found"
+        [ -n "$TRIM_TEMP_LOGFILE" ] && echo "Web server process exited unexpectedly" > "$TRIM_TEMP_LOGFILE"
+        rm -f "$PID_FILE"
+        stop_scanner
+        return 1
+      fi
+    fi
   else
-    log_msg "ERROR: Socket not created within 5s"
-    [ -n "$TRIM_TEMP_LOGFILE" ] && echo "Application failed to start (socket not created)" > "$TRIM_TEMP_LOGFILE"
+    log_msg "ERROR: Web server socket not created within 10s"
+    [ -n "$TRIM_TEMP_LOGFILE" ] && echo "Web server failed to start (socket not created)" > "$TRIM_TEMP_LOGFILE"
     rm -f "$PID_FILE"
+    # 停止辅助进程
+    stop_scanner
     return 1
   fi
+}
+
+# ============================================================
+# 停止辅助进程
+# ============================================================
+stop_scanner() {
+  if [ ! -f "$SCANNER_PID_FILE" ]; then
+    return 0
+  fi
+
+  local scanner_pid
+  scanner_pid="$(head -n 1 "$SCANNER_PID_FILE" | tr -d '[:space:]')"
+
+  if [ -z "$scanner_pid" ] || ! check_process "$scanner_pid"; then
+    rm -f "$SCANNER_PID_FILE"
+    return 0
+  fi
+
+  kill -TERM "$scanner_pid" 2>> "$LOG_FILE" || true
+
+  local count=0
+  while check_process "$scanner_pid" && [ "$count" -lt 5 ]; do
+    sleep 1
+    count=$((count + 1))
+  done
+
+  if check_process "$scanner_pid"; then
+    kill -KILL "$scanner_pid" 2>> "$LOG_FILE" || true
+  fi
+
+  rm -f "$SCANNER_PID_FILE"
+  log_msg "Scanner worker stopped"
 }
 
 # ============================================================
 # 停止
 # ============================================================
 stop_app() {
-  log_msg "=== Stopping nasnav ==="
+  log_msg "=== Stopping moogo ==="
 
-  if [ ! -f "$PID_FILE" ]; then
-    rm -f "$SOCKET_PATH"
-    log_msg "No PID file, cleaned socket"
-    return 0
+  # 1. 停止页面服务
+  local pid=""
+
+  # 先从 PID 文件获取
+  if [ -f "$PID_FILE" ]; then
+    pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
   fi
 
-  local pid
-  pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
-
+  # 兜底：PID 文件不存在或进程已失效，用 pgrep 查找
   if [ -z "$pid" ] || ! check_process "$pid"; then
+    pid="$(pgrep -f "python3.*server\.py" -u "$APP_USER" 2>/dev/null | head -1)"
+    if [ -n "$pid" ]; then
+      log_msg "stop: found process via pgrep, PID=$pid (pidfile was stale)"
+    fi
+  fi
+
+  if [ -n "$pid" ] && check_process "$pid"; then
+    kill -TERM "$pid" 2>> "$LOG_FILE" || true
+
+    local count=0
+    while check_process "$pid" && [ "$count" -lt 10 ]; do
+      sleep 1
+      count=$((count + 1))
+    done
+
+    if check_process "$pid"; then
+      log_msg "Web server did not exit, sending SIGKILL"
+      kill -KILL "$pid" 2>> "$LOG_FILE" || true
+    fi
+
     rm -f "$PID_FILE" "$SOCKET_PATH"
-    log_msg "Process not running, cleaned up"
-    return 0
+    log_msg "Web server stopped"
+  else
+    rm -f "$PID_FILE" "$SOCKET_PATH"
+    log_msg "No running web server found, cleaned up"
   fi
 
-  # 发送 SIGTERM
-  kill -TERM "$pid" 2>> "$LOG_FILE" || true
+  # 2. 停止辅助进程
+  stop_scanner
 
-  # 等待退出（最多 10 秒）
-  local count=0
-  while check_process "$pid" && [ "$count" -lt 10 ]; do
-    sleep 1
-    count=$((count + 1))
-  done
-
-  # 仍未退出则 SIGKILL
-  if check_process "$pid"; then
-    log_msg "Process did not exit, sending SIGKILL"
-    kill -KILL "$pid" 2>> "$LOG_FILE" || true
-  fi
-
-  rm -f "$PID_FILE" "$SOCKET_PATH"
   log_msg "Stopped"
   return 0
 }

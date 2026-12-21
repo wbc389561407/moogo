@@ -35,10 +35,23 @@ jobs:
             exit 1
           fi
 
-      - name: 打包 FPK
+      - name: 写入签名证书
+        env:
+          DEVELOPER_KEY: ${{ secrets.FNOS_DEVELOPER_KEY }}
+          DEVELOPER_CERT: ${{ secrets.FNOS_DEVELOPER_CERT }}
+        run: |
+          if [ -z "$DEVELOPER_KEY" ] || [ -z "$DEVELOPER_CERT" ]; then
+            echo "::error::缺少签名证书 Secrets: FNOS_DEVELOPER_KEY / FNOS_DEVELOPER_CERT"
+            exit 1
+          fi
+          printf '%s' "$DEVELOPER_KEY" > developer.key
+          printf '%s' "$DEVELOPER_CERT" > developer.crt
+          chmod 600 developer.key
+
+      - name: 打包 FPK（签名）
         run: |
           chmod +x cmd/* wizard/*
-          fnpack build --nosign
+          fnpack build --key ./developer.key --cert ./developer.crt
 
       - name: 重命名为带版本号的文件名
         run: |

@@ -1,10 +1,16 @@
 #!/bin/bash
 # install_callback — 安装后执行
-# 可用于初始化配置、迁移数据等
+# 创建 moogo 系统用户（无登录权限），确保持久数据目录存在
 
 # 确保持久数据目录存在
 if [ -n "$TRIM_PKGVAR" ]; then
   mkdir -p "$TRIM_PKGVAR"
+fi
+
+# 创建 moogo 系统用户（无登录权限，无 home 目录）
+# install_callback 以 root 运行，有权限创建用户
+if ! id moogo >/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin moogo
 fi
 
 exit 0
