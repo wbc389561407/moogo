@@ -287,6 +287,41 @@ def scan_fnos_apps():
     return apps
 
 
+# 飞牛应用 appname → 中文名映射表（manifest display_name 为变量时兜底）
+_APPNAME_CN_MAP = {
+    "trim.media":        "飞牛影视",
+    "trim.music":        "飞牛音乐",
+    "trim.photos":       "飞牛相册",
+    "trim.file":         "飞牛文件管理",
+    "trim.chat":         "飞牛聊天",
+    "trim.download":     "飞牛下载",
+    "trim.transmission": "飞牛下载",
+    "trim.qbittorrent":  "飞牛下载",
+    "trim.aria2":        "飞牛下载",
+    "trim.sync":         "飞牛同步",
+    "trim.docker":       "Docker 管理",
+    "trim.monitor":      "系统监控",
+    "trim.security":     "安全中心",
+    "trim.network":      "网络工具",
+    "trim.backup":       "备份恢复",
+    "trim.user":         "用户管理",
+    "trim.storage":      "存储管理",
+    "trim.terminal":     "终端",
+    "trim.ddns":         "DDNS",
+    "trim.cert":         "证书管理",
+    "trim.upnp":         "UPnP",
+    "moogo":             "牛达导航",
+    "syncthing":         "Syncthing",
+    "jellyfin":          "Jellyfin",
+    "emby":              "Emby",
+    "plex":              "Plex",
+    "navidrome":         "Navidrome",
+    "qbittorrent":       "qBittorrent",
+    "transmission":      "Transmission",
+    "aria2":             "Aria2",
+}
+
+
 def _read_manifest(manifest_path, appname):
     """读取飞牛应用 manifest 文件"""
     try:
@@ -302,7 +337,7 @@ def _read_manifest(manifest_path, appname):
         service_port = extract("service_port")
 
         if not display_name or display_name.startswith("${"):
-            display_name = appname
+            display_name = _APPNAME_CN_MAP.get(appname, appname)
 
         icon_path = None
         for p in [f"/var/apps/{appname}/ICON.PNG",

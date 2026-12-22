@@ -219,9 +219,9 @@ def _read_manifest(manifest_path, appname):
         version = extract("version")
         service_port = extract("service_port")
 
-        # display_name 可能是变量 ${common.display_name}，用 appname 兜底
+        # display_name 可能是变量 ${common.display_name}，用映射表或 appname 兜底
         if not display_name or display_name.startswith("${"):
-            display_name = appname
+            display_name = _APPNAME_CN_MAP.get(appname, appname)
 
         # 图标路径
         icon_path = None
@@ -469,6 +469,40 @@ def get_docker_containers():
 # ============================================================
 # 4. 系统服务识别
 # ============================================================
+
+# 飞牛应用 appname → 中文名映射表（manifest display_name 为变量时兜底）
+_APPNAME_CN_MAP = {
+    "trim.media":        "飞牛影视",
+    "trim.music":        "飞牛音乐",
+    "trim.photos":       "飞牛相册",
+    "trim.file":         "飞牛文件管理",
+    "trim.chat":         "飞牛聊天",
+    "trim.download":     "飞牛下载",
+    "trim.transmission": "飞牛下载",
+    "trim.qbittorrent":  "飞牛下载",
+    "trim.aria2":        "飞牛下载",
+    "trim.sync":         "飞牛同步",
+    "trim.docker":       "Docker 管理",
+    "trim.monitor":      "系统监控",
+    "trim.security":     "安全中心",
+    "trim.network":      "网络工具",
+    "trim.backup":       "备份恢复",
+    "trim.user":         "用户管理",
+    "trim.storage":      "存储管理",
+    "trim.terminal":     "终端",
+    "trim.ddns":         "DDNS",
+    "trim.cert":         "证书管理",
+    "trim.upnp":         "UPnP",
+    "moogo":             "牛达导航",
+    "syncthing":         "Syncthing",
+    "jellyfin":          "Jellyfin",
+    "emby":              "Emby",
+    "plex":              "Plex",
+    "navidrome":         "Navidrome",
+    "qbittorrent":       "qBittorrent",
+    "transmission":      "Transmission",
+    "aria2":             "Aria2",
+}
 
 FNOS_SYSTEM_SERVICES = {
     "nginx":        {"name": "飞牛 Web 管理后台", "detail": "系统服务 · Nginx"},
@@ -820,7 +854,7 @@ def _do_scan_all_ports():
 
     # 统计
     # web 统计与 get_nav_items() 使用相同过滤条件：
-    # 仅 TCP + 对外 + is_web + 状态码 200 + 去重
+    # 仅 TCP + 对外 + is_web + 状态码 200 或 4XX（排除 404）+ 去重
     _web_seen_ports = set()
     _web_count = 0
     for r in results:
@@ -830,7 +864,8 @@ def _do_scan_all_ports():
             continue
         if not r["web"]["is_web"]:
             continue
-        if r["web"].get("status") != 200:
+        status = r["web"].get("status")
+        if status is None or status == 404 or (status >= 500 and status < 600):
             continue
         if r["port"] in _web_seen_ports:
             continue
@@ -870,7 +905,11 @@ def get_nav_items():
     从端口检测缓存中读取，不独立触发扫描。
     缓存为空时由 get_cached_scan() 首次触发一次扫描。
 
-    返回 list of dict: name, url, title, icon, port, owner_type, detail
+    合并规则：
+      - 同一飞牛应用（appname）的多个端口 → 合并为一张卡片，endpoints 含多个 URL
+      - 飞牛系统服务（nginx 等 80/443 端口）→ 合并为"飞牛 fnOS"一张卡片
+
+    返回 list of dict: name, url, title, icon, port, owner_type, detail, http_status, endpoints
     """
     data = get_cached_scan()
     if "error" in data:
@@ -879,7 +918,8 @@ def get_nav_items():
     # 局域网 IP 只查一次，循环中复用
     nas_ip = _get_nas_ip()
 
-    nav_items = []
+    # 第一遍：收集所有有效的 Web 端口
+    raw_items = []
     seen_ports = set()
 
     for p in data["ports"]:
@@ -889,8 +929,11 @@ def get_nav_items():
             continue
         if not p["web"]["is_web"]:
             continue
-        # 只纳入状态码 200 的端口
-        if p["web"].get("status") != 200:
+        # 纳入所有有 Web 响应的端口（200 + 4XX，排除 404）
+        # 4XX 状态码（如 401/403）可能可以访问，只是需要验证
+        # 404 表示该路径无内容，排除
+        status = p["web"].get("status")
+        if status is None or status == 404 or (status >= 500 and status < 600):
             continue
         if p["port"] in seen_ports:
             continue
@@ -911,7 +954,7 @@ def get_nav_items():
         if "127.0.0.1" in url and nas_ip:
             url = url.replace("127.0.0.1", nas_ip)
 
-        nav_items.append({
+        raw_items.append({
             "name": name,
             "url": url,
             "title": web.get("title"),
@@ -919,8 +962,80 @@ def get_nav_items():
             "port": p["port"],
             "owner_type": owner["type"],
             "detail": owner.get("detail", ""),
+            "http_status": web.get("status"),
+            "appname": owner.get("appname"),  # 飞牛应用名（用于合并）
         })
 
+    # 第二遍：合并同属一个飞牛应用的端口
+    # 合并 key 优先级：appname（飞牛应用）> 系统服务合并组
+    merge_groups = {}  # key -> { items: [], name, icon, detail, owner_type }
+
+    for item in raw_items:
+        # 确定合并 key
+        merge_key = None
+
+        if item["owner_type"] == "fnos_app" and item.get("appname"):
+            # 同一飞牛应用的多个端口合并
+            merge_key = f"fnos_app:{item['appname']}"
+        elif item["owner_type"] == "system" and "nginx" in (item.get("detail") or "").lower():
+            # 飞牛系统服务 nginx（80/443 等）合并为"飞牛 fnOS"
+            merge_key = "fnos_system"
+
+        if merge_key is None:
+            # 不需要合并，直接作为独立导航项
+            merge_groups[id(item)] = {
+                "items": [item],
+                "name": item["name"],
+                "icon": item["icon"],
+                "detail": item["detail"],
+                "owner_type": item["owner_type"],
+            }
+        else:
+            if merge_key not in merge_groups:
+                # 确定合并组的显示名称
+                if merge_key == "fnos_system":
+                    group_name = "飞牛 fnOS"
+                else:
+                    group_name = item["name"]  # 用飞牛应用的 display_name
+
+                merge_groups[merge_key] = {
+                    "items": [],
+                    "name": group_name,
+                    "icon": item["icon"],
+                    "detail": item["detail"],
+                    "owner_type": item["owner_type"],
+                }
+            merge_groups[merge_key]["items"].append(item)
+
+    # 第三遍：从合并组生成导航项
+    nav_items = []
+    for group in merge_groups.values():
+        items = group["items"]
+        # 按 HTTP 状态码排序：200 优先，然后 4XX
+        items.sort(key=lambda x: (0 if x["http_status"] == 200 else 1, x["port"]))
+
+        primary = items[0]
+        endpoints = [it["url"] for it in items]
+
+        # 所有端口的 title 合并去重
+        titles = [it["title"] for it in items if it.get("title")]
+        title = titles[0] if titles else None
+
+        nav_items.append({
+            "name": group["name"],
+            "url": primary["url"],  # 主 URL（状态码最优的）
+            "title": title,
+            "icon": group["icon"],
+            "port": primary["port"],  # 主端口
+            "ports": [it["port"] for it in items],  # 所有端口
+            "owner_type": group["owner_type"],
+            "detail": group["detail"],
+            "http_status": primary["http_status"],
+            "endpoints": endpoints,  # 所有候选地址
+        })
+
+    # 按端口号排序输出
+    nav_items.sort(key=lambda x: x["port"])
     return nav_items
 
 

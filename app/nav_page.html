@@ -158,6 +158,12 @@
       font-size: 10px; padding: 2px 8px; border-radius: 10px;
       font-weight: 600; box-shadow: 0 0 8px rgba(239,68,68,0.4);
     }
+    .tag-verify {
+      position: absolute; top: 10px; right: 10px;
+      background: rgba(245,158,11,0.9); color: #fff;
+      font-size: 10px; padding: 2px 8px; border-radius: 10px;
+      font-weight: 600; box-shadow: 0 0 8px rgba(245,158,11,0.3);
+    }
     /* 探测中 loading 遮罩 */
     .nav-card.probing { pointer-events: none; }
     .nav-card.probing::after {
@@ -352,27 +358,39 @@
         var dragAttr = isDraggable
           ? ' onpointerdown="onPointerDown(event,\'' + item.id + '\')"'
           : '';
+        // 4XX 状态码标记
+        var statusBadge = '';
+        var httpStatus = item.http_status || 200;
+        if (httpStatus >= 400 && httpStatus < 500) {
+          statusBadge = '<div class="tag-verify">需验证 ' + httpStatus + '</div>';
+        }
+        // 端口显示：多端口合并时显示所有端口，单端口只显示一个
+        var portsList = item.ports && item.ports.length > 1
+          ? item.ports.map(function(p) { return ':' + p; }).join(' / ')
+          : ':' + item.port;
         // 拖拽模式下仍用 <a> 直接跳转，非拖拽模式用 div + onclick 探测
         if (isDraggable) {
           return '<a class="nav-card draggable" data-id="' + item.id + '" href="' + (item.url || '#') + '" target="_blank" rel="noopener" onclick="recordClick(\'' + item.id + '\')"' + dragAttr + '>' +
             (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
+            statusBadge +
             iconHtml +
             '<div class="nav-body">' +
               '<div class="nav-name">' + esc(item.name) + '</div>' +
               (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
               (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
-              '<div class="nav-meta"><span>:' + item.port + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
+              '<div class="nav-meta"><span>' + portsList + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
             '</div>' +
           '</a>';
         } else {
           return '<div class="nav-card" data-id="' + item.id + '" onclick="smartNavigate(\'' + item.id + '\')">' +
             (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
+            statusBadge +
             iconHtml +
             '<div class="nav-body">' +
               '<div class="nav-name">' + esc(item.name) + '</div>' +
               (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
               (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
-              '<div class="nav-meta"><span>:' + item.port + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
+              '<div class="nav-meta"><span>' + portsList + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
             '</div>' +
           '</div>';
         }

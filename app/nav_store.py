@@ -289,12 +289,16 @@ def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
     if now is None:
         now = time.strftime("%Y-%m-%dT%H:%M:%S")
     url = raw.get("url", "")
+    endpoints = raw.get("endpoints")
+    if not endpoints:
+        endpoints = [url] if url else []
     return {
         "id": f"port_{raw['port']}",
         "port": raw["port"],
+        "ports": raw.get("ports", [raw["port"]]),  # 所有端口（合并场景）
         "protocol": "https" if url.startswith("https") else "http",
         "url": url,
-        "endpoints": [url] if url else [],  # 候选地址列表（自动扫描只有内网一个）
+        "endpoints": endpoints,  # 候选地址列表（合并时多个）
         "name": raw.get("name", f"端口 {raw['port']}"),
         "title": raw.get("title"),
         "remark": "",
@@ -305,7 +309,7 @@ def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
         "added_at": now,
         "source_type": raw.get("owner_type", ""),
         "source_detail": raw.get("detail", ""),
-        "http_status": 200,
+        "http_status": raw.get("http_status", 200),
         "icon": None,
         "seq": seq,             # 添加顺序流水号
         "custom_order": seq,     # 自定义位置（初始与 seq 一致）
@@ -359,6 +363,12 @@ def scan_and_merge():
                     item["title"] = raw.get("title")
                     item["source_type"] = raw.get("owner_type", item.get("source_type", ""))
                     item["source_detail"] = raw.get("detail", item.get("source_detail", ""))
+                    item["http_status"] = raw.get("http_status", item.get("http_status", 200))
+                    # 更新 endpoints 和 ports（合并场景可能有多个）
+                    if raw.get("endpoints"):
+                        item["endpoints"] = raw["endpoints"]
+                    if raw.get("ports"):
+                        item["ports"] = raw["ports"]
                     # 更新图标 URL（可能之前没有）
                     if not item.get("icon"):
                         item["icon"] = _icon_url(item["port"])
