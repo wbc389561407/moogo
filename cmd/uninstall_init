@@ -1,5 +1,25 @@
 #!/bin/bash
 # uninstall_init — 卸载前执行
-# 不弹向导，直接卸载。数据默认保留，重装后自动恢复。
+#
+# 卸载向导（wizard/uninstall）会收集 wizard_remove_data：
+#   false（默认）— 保留数据，重装后自动恢复
+#   true         — 卸载后删除数据（由 uninstall_callback 执行）
+#
+# 真正的删除动作放在 uninstall_callback，避免卸载中途失败或被取消时数据已经丢失。
+# 这里只做停止残留进程，防止服务在卸载期间继续写入数据文件。
+
+APP_USER="moogo"
+
+# 兜底停止页面服务进程（应用中心通常已先停止应用，此处保证幂等）
+pkill -TERM -u "$APP_USER" -f "server\.py" 2>/dev/null || true
+
+# 兜底停止特权采集辅助进程（以 root 运行）
+if [ -n "${TRIM_PKGVAR:-}" ] && [ -f "${TRIM_PKGVAR}/scanner.pid" ]; then
+  scanner_pid="$(head -n 1 "${TRIM_PKGVAR}/scanner.pid" | tr -d '[:space:]')"
+  if [ -n "$scanner_pid" ] && kill -0 "$scanner_pid" 2>/dev/null; then
+    kill -TERM "$scanner_pid" 2>/dev/null || true
+  fi
+fi
+pkill -TERM -f "scanner_worker\.py" 2>/dev/null || true
 
 exit 0

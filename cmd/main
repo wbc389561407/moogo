@@ -125,6 +125,8 @@ start_app() {
   # scanner_data.json 由 root 写（0644），moogo 可读
   # scanner_trigger 由 moogo 写（0666），root 可读+删
   # nav_items.json / icons/ 由 moogo 读写
+  # 先确保目录存在，否则 chown 对尚不存在的目录无效（采集进程随后会以 root 创建它）
+  mkdir -p "${TRIM_PKGVAR}" 2>/dev/null || true
   chown -R "$APP_USER:$APP_USER" "${TRIM_PKGVAR}" 2>/dev/null || true
   # 确保 Socket 目录可写（app.sock 在 APP_DIR 下）
   chown "$APP_USER:$APP_USER" "${APP_DIR}" 2>/dev/null || true

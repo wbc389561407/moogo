@@ -1,1 +1,31 @@
-[]
+[
+  {
+    "stepTitle": "卸载确认",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "卸载后导航页（局域网端口）将无法访问。"
+      },
+      {
+        "type": "radio",
+        "field": "wizard_remove_data",
+        "label": "应用数据处理方式",
+        "initValue": "false",
+        "options": [
+          {
+            "label": "保留应用数据（推荐）",
+            "value": "false"
+          },
+          {
+            "label": "删除应用所有数据",
+            "value": "true"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "数据存放位置：/vol1/@appdata/moogo/ （包含导航标签、图标、排序和点击统计）。选择保留时，重新安装后会自动恢复；选择删除后无法恢复。如果应用安装在其它存储空间，路径中的 vol1 会变为对应的编号。"
+      }
+    ]
+  }
+]

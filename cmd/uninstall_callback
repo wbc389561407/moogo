@@ -1,5 +1,78 @@
 #!/bin/bash
 # uninstall_callback — 卸载后执行
-# 数据默认保留，重装后自动恢复。
+#
+# 飞牛 fnOS 卸载应用时不会删除 /vol{n}/@appdata、@appconf、@apphome 下的应用目录，
+# 需要应用自己清理。本脚本根据卸载向导的选择处理：
+#
+#   wizard_remove_data=false（默认）
+#     - 保留数据目录（重装后自动恢复导航标签、排序、点击统计）
+#   wizard_remove_data=true
+#     - 删除数据目录、配置目录、用户数据目录
+#
+# 无论是否删除数据，都会删除安装时创建的系统用户 moogo
+# （install_callback 会在重装时重新创建，cmd/main 启动时会重新设置数据目录归属）。
+
+APP_USER="moogo"
+APP_GROUP="moogo"
+
+log_msg() {
+  echo "moogo uninstall: $1"
+}
+
+# ------------------------------------------------------------
+# 安全删除：只允许删除本应用在 @appdata / @appconf / @apphome 下的目录
+# 防止环境变量为空或被误改时 rm -rf 到其它路径
+# ------------------------------------------------------------
+safe_remove_app_dir() {
+  local dir="$1"
+  case "$dir" in
+    */@appdata/moogo|*/@appconf/moogo|*/@apphome/moogo)
+      if [ -d "$dir" ]; then
+        rm -rf "$dir"
+        log_msg "removed $dir"
+      fi
+      ;;
+    *)
+      log_msg "skip unexpected path: '${dir}'"
+      ;;
+  esac
+}
+
+# 兜底：确保残留进程已退出（uninstall_init 已发送 TERM，这里再确认一次）
+pkill -KILL -u "$APP_USER" -f "server\.py" 2>/dev/null || true
+pkill -KILL -f "scanner_worker\.py" 2>/dev/null || true
+
+# ------------------------------------------------------------
+# 1. 判断用户是否选择删除数据
+#    向导变量以字符串形式传入（"true" / "false"）
+# ------------------------------------------------------------
+remove_data="$(echo "${wizard_remove_data:-false}" | tr '[:upper:]' '[:lower:]')"
+
+if [ "$remove_data" = "true" ]; then
+  # 优先使用飞牛注入的目录变量
+  safe_remove_app_dir "${TRIM_PKGVAR:-}"
+  safe_remove_app_dir "${TRIM_PKGETC:-}"
+  safe_remove_app_dir "${TRIM_PKGHOME:-}"
+
+  # 兜底：仅在飞牛未注入 TRIM_PKGVAR 时，按固定路径模式查找（仅限 @appdata/moogo）
+  if [ -z "${TRIM_PKGVAR:-}" ]; then
+    for dir in /vol*/@appdata/moogo; do
+      [ -d "$dir" ] && safe_remove_app_dir "$dir"
+    done
+  fi
+else
+  log_msg "keep app data (wizard_remove_data=$remove_data)"
+fi
+
+# ------------------------------------------------------------
+# 2. 删除安装时创建的系统用户和用户组
+# ------------------------------------------------------------
+if id "$APP_USER" >/dev/null 2>&1; then
+  userdel "$APP_USER" 2>/dev/null || true
+  log_msg "user $APP_USER removed"
+fi
+if getent group "$APP_GROUP" >/dev/null 2>&1; then
+  groupdel "$APP_GROUP" 2>/dev/null || true
+fi
 
 exit 0
