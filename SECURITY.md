@@ -251,7 +251,7 @@ moogo 的网络请求范围严格限制在**局域网内**：
 - 不修改系统配置文件
 - 不注册系统服务（由飞牛 appcenter 管理生命周期）
 - 不修改 crontab 或定时任务
-- 不安装 pip 包到系统全局（使用 `--break-system-packages` 安装的 Flask 是飞牛系统自带依赖）
+- 不安装任何 pip 包，不修改系统 Python 环境（v1.3.0 起仅依赖 Python 标准库。v1.2.3 及更早版本曾把 Flask 装到系统 Python，升级后该包不再被使用，可手动执行 `sudo pip3 uninstall flask` 清理）
 
 ---
 

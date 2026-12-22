@@ -28,8 +28,11 @@
 
 ### 测试机 B — 192.168.5.186（新版 fnOS）
 - SSH：端口 22，账号 fnos，密码 fnos
-- 系统：fnOS v1.2.1202（Debian 12 bookworm），Python 3.11.2，Flask 3.1.3
+- 系统：fnOS v1.2.1202（Debian 12 bookworm），Python 3.11.2（系统 Python 里还留有旧版 moogo 装的 Flask 3.1.3，1.3.0 起不再使用）
+- 当前已安装 moogo 1.3.0（2026-12-22 全新安装，端口 9800，无安全入口）
 - fnos 用户无 sudo 权限，但可用 `echo fnos | sudo -S <cmd>` 执行 sudo
+- paramiko 执行 sudo 时把密码和脚本一起写入标准输入（`sudo -S -p '' bash -s`），不要用 `bash -c '...'` 包裹含引号的命令
+- 远程 `pkill -f` 要写成 `[s]canner_worker.py` 这种形式，否则会匹配到自己的命令行把会话杀掉
 - appcenter-cli 版本 1.0.3，路径 /usr/local/bin/appcenter-cli
 - wizard/uninstall 空数组 `[]` 在 v1.2.1202 上**不会**导致安装失败（bug 已修复）
 - appcenter 安装目录结构：`/vol1/@appcenter/<appname>/`（app.tgz 解压内容）
@@ -56,3 +59,15 @@
 **原理**：appcenter 的 `trim_app_center` 服务以 root 运行，根据 privilege 配置的 `run-as` 决定 cmd/main 的执行用户。设为 root 后 main 脚本以 root 运行，内部 `su` 降权不需要密码。
 
 **注意**：`appcenter-cli start moogo` 可能返回 error code 10500，但应用实际已正常启动（因为 main 脚本的退出码与 appcenter 的预期不完全一致）。以 `appcenter-cli status moogo` 显示 `running` 和 `curl http://127.0.0.1:9800/` 返回 200 为准。
+
+## 架构约定：零第三方依赖（v1.3.0 起）
+
+- 应用**只允许使用 Python 标准库**，不得新增 pip 依赖，`cmd/main` 不做任何安装。
+- 路由 / 请求 / 响应用 `app/wsgi_mini.py`（App、Request、Response）；新增视图写成 `def view(req):` 并返回 `Response` / `Response.json(...)`。
+- 导航相关 API 统一在 `server.py` 的 `_register_nav_api(target, prefix, guard, extended)` 注册：公开端口只提供只读 + 排序相关接口，管理类接口仅网关侧。
+- 本地回归：`python test_wsgi_local.py [安全入口]`（数据目录在系统临时目录，可带参数测试安全入口）。
+
+## 打包约定
+- **每次本地打包（fnpack build）前必须把版本号升一个补丁位**（如 1.3.2 → 1.3.3），除非用户明确说这次不要升。
+- 版本号需同步三处：`manifest` 的 `version`、`app/server.py` 的 `APP_VERSION`（健康检查接口返回）、`README.md` 中的文件名示例。
+- 打包后把 `moogo.fpk` 重命名为 `moogo-<版本>.fpk`。

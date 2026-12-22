@@ -73,14 +73,15 @@
 /app/moogo → Unix Socket           TCP 端口 → public_app
     │                                       │
     ▼                                       ▼
-  app (Flask)                       public_app (Flask)
+  app (标准库 WSGI)                  public_app (标准库 WSGI)
   ├─ 端口检测（全功能）              ├─ 导航页（只读）
   ├─ 导航标签管理                    ├─ /api/nav/config
   ├─ 飞牛应用列表                    ├─ /api/nav/click
   └─ 管理 API                        └─ 安全入口检查
 ```
 
-- **Python 3 + Flask**（使用飞牛系统自带 Python 3.11，无需额外运行时）
+- **Python 3 标准库，零第三方依赖** — 使用飞牛系统自带 Python 3.11，启动时不需要 pip 安装任何包，无外网也能启动
+- **自研微型 WSGI 框架（`wsgi_mini.py`）** — 路由 / 请求 / 响应约 250 行，仅实现本项目用到的能力
 - **Unix Socket WSGI** — 自定义实现，不依赖 wsgiref.simple_server
 - **TCP 多线程** — `ThreadingMixIn` + `WSGIServer`，后台扫描不阻塞前端
 - **JSON 持久化** — 标签数据、排序策略、点击统计存在 `nav_items.json`
@@ -95,7 +96,8 @@ moogo/
 │   ├── privilege               # 权限：run-as=root
 │   └── resource                # 资源声明
 ├── app/
-│   ├── server.py               # Flask 主服务 + WSGI + API 路由
+│   ├── server.py               # 主服务：WSGI 服务器 + API 路由
+│   ├── wsgi_mini.py            # 零依赖微型 WSGI 框架（路由 / 请求 / 响应）
 │   ├── port_scanner.py         # 端口检测引擎（ss 解析 + 三层识别）
 │   ├── nav_store.py            # 导航标签持久化管理 + 排序逻辑
 │   ├── admin_page.html         # 管理页面（飞牛网关）
@@ -105,7 +107,7 @@ moogo/
 │       ├── config              # 桌面入口配置
 │       └── images/             # 桌面图标
 ├── cmd/                        # 生命周期脚本
-│   ├── main                    # 启停脚本（含自动 pip install flask）
+│   ├── main                    # 启停脚本
 │   ├── install_init/callback   # 安装前/后
 │   ├── upgrade_init/callback   # 升级前/后
 │   ├── uninstall_init/callback # 卸载前/后
@@ -121,16 +123,16 @@ moogo/
 
 ### 方式一：飞牛应用中心
 
-1. 将 `moogo-1.0.1.fpk` 文件传到飞牛 NAS
+1. 将 `moogo-1.3.3.fpk` 文件传到飞牛 NAS
 2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
 3. 选择 FPK 文件，按向导配置端口和安全入口
 
 ### 方式二：SSH 命令行
 
 ```bash
-scp moogo-1.0.1.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.3.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo-1.0.1.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.3.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -161,7 +163,7 @@ sudo appcenter-cli start moogo
 ### 环境要求
 
 - [fnpack](https://developer.fnnas.com/docs/cli/fnpack/) — FPK 打包工具（见下方安装步骤）
-- Python 3（开发用，飞牛设备自带 3.11）
+- Python 3（开发用，飞牛设备自带 3.11；应用本身零第三方依赖）
 
 ### 安装 fnpack
 
@@ -203,10 +205,10 @@ fnpack build --nosign
 
 ```bash
 # Linux / macOS
-mv moogo.fpk moogo-1.0.1.fpk
+mv moogo.fpk moogo-1.3.3.fpk
 
 # Windows PowerShell
-Rename-Item moogo.fpk moogo-1.0.1.fpk
+Rename-Item moogo.fpk moogo-1.3.3.fpk
 ```
 
 > 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
@@ -222,19 +224,19 @@ Rename-Item moogo.fpk moogo-1.0.1.fpk
 
 ```bash
 # 打 tag 触发自动打包（确保 manifest 中 version 与 tag 一致）
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.3.3
+git push origin v1.3.3
 ```
 
 ### 安装到飞牛设备
 
 ```bash
 # 传到飞牛设备
-scp moogo-1.0.1.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.3.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
 
 # 安装并启动
-sudo appcenter-cli install-fpk /tmp/moogo-1.0.1.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.3.fpk
 sudo appcenter-cli start moogo
 ```
 

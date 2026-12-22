@@ -1,0 +1,85 @@
+<svg viewBox="0 0 680 556" width="680" height="556" role="img" xmlns="http://www.w3.org/2000/svg">
+  <title>moogo 双进程架构</title>
+  <desc>飞牛 appcenter 以 root 运行 cmd/main，拉起 root 的采集进程 scanner_worker.py 和降权为 moogo 用户的页面进程 server.py，两者通过数据目录里的两个文件交换数据。</desc>
+  <style>
+    .th { font: 500 14px -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .ts { font: 400 12px -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .arr { stroke: #8b959e; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    .ln { stroke: #8b959e; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+  </style>
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#8b959e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="680" height="556" fill="#ffffff"/>
+
+  <g>
+    <rect x="240" y="16" width="200" height="44" rx="8" stroke-width="0.5" fill="#f6f8fa" stroke="#d1d9e0"/>
+    <text class="th" x="340" y="38" text-anchor="middle" dominant-baseline="central" fill="#1f2328">飞牛 appcenter（root）</text>
+  </g>
+  <line class="arr" x1="340" y1="60" x2="340" y2="94"/>
+
+  <g>
+    <rect x="220" y="96" width="240" height="56" rx="8" stroke-width="0.5" fill="#f6f8fa" stroke="#d1d9e0"/>
+    <text class="th" x="340" y="114" text-anchor="middle" dominant-baseline="central" fill="#1f2328">cmd/main start</text>
+    <text class="ts" x="340" y="134" text-anchor="middle" dominant-baseline="central" fill="#59636e">以 root 运行，拉起下面两个进程</text>
+  </g>
+
+  <path class="ln" d="M280 152 L150 196"/>
+  <text class="ts" x="178" y="170" text-anchor="middle" fill="#59636e">直接以 root 启动</text>
+  <path class="ln" d="M400 152 L540 196"/>
+  <text class="ts" x="502" y="170" text-anchor="middle" fill="#59636e">经 su 降权为 moogo</text>
+
+  <g>
+    <rect x="40" y="200" width="180" height="84" rx="8" stroke-width="0.5" fill="#fff8e1" stroke="#e6b950"/>
+    <text class="th" x="130" y="218" text-anchor="middle" dominant-baseline="central" fill="#7a5200">scanner_worker.py</text>
+    <text class="ts" x="130" y="236" text-anchor="middle" dominant-baseline="central" fill="#8a6a1c">root · 特权采集进程</text>
+    <text class="ts" x="130" y="254" text-anchor="middle" dominant-baseline="central" fill="#8a6a1c">ss 端口 / docker / proc</text>
+    <text class="ts" x="130" y="272" text-anchor="middle" dominant-baseline="central" fill="#8a6a1c">不监听任何端口</text>
+  </g>
+
+  <g>
+    <rect x="250" y="190" width="180" height="160" rx="12" stroke-width="0.5" stroke-dasharray="4 3" fill="#ffffff" stroke="#d1d9e0"/>
+    <text class="ts" x="340" y="206" text-anchor="middle" dominant-baseline="central" fill="#59636e">/vol1/@appdata/moogo/</text>
+    <rect x="265" y="222" width="150" height="50" rx="8" stroke-width="0.5" fill="#f6f8fa" stroke="#d1d9e0"/>
+    <text class="th" x="340" y="238" text-anchor="middle" dominant-baseline="central" fill="#1f2328">scanner_data.json</text>
+    <text class="ts" x="340" y="257" text-anchor="middle" dominant-baseline="central" fill="#59636e">root 写入 · 0644</text>
+    <rect x="265" y="290" width="150" height="50" rx="8" stroke-width="0.5" fill="#f6f8fa" stroke="#d1d9e0"/>
+    <text class="th" x="340" y="306" text-anchor="middle" dominant-baseline="central" fill="#1f2328">scanner_trigger</text>
+    <text class="ts" x="340" y="325" text-anchor="middle" dominant-baseline="central" fill="#59636e">moogo 写入 · 0666</text>
+  </g>
+
+  <g>
+    <rect x="460" y="200" width="180" height="84" rx="8" stroke-width="0.5" fill="#eaf3ff" stroke="#6ea8e8"/>
+    <text class="th" x="550" y="218" text-anchor="middle" dominant-baseline="central" fill="#0b4a8f">server.py</text>
+    <text class="ts" x="550" y="236" text-anchor="middle" dominant-baseline="central" fill="#2a5f9e">moogo 用户 · 页面服务</text>
+    <text class="ts" x="550" y="254" text-anchor="middle" dominant-baseline="central" fill="#2a5f9e">Unix Socket app.sock</text>
+    <text class="ts" x="550" y="272" text-anchor="middle" dominant-baseline="central" fill="#2a5f9e">TCP 0.0.0.0:9800</text>
+  </g>
+
+  <line class="arr" x1="222" y1="247" x2="261" y2="247"/>
+  <text class="ts" x="242" y="240" text-anchor="middle" fill="#59636e">写入</text>
+  <line class="arr" x1="417" y1="247" x2="458" y2="247"/>
+  <text class="ts" x="437" y="240" text-anchor="middle" fill="#59636e">读取</text>
+  <line class="arr" x1="458" y1="315" x2="417" y2="315"/>
+  <text class="ts" x="437" y="308" text-anchor="middle" fill="#59636e">请求刷新</text>
+  <line class="arr" x1="261" y1="315" x2="222" y2="315"/>
+  <text class="ts" x="242" y="308" text-anchor="middle" fill="#59636e">轮询</text>
+
+  <g>
+    <rect x="250" y="478" width="180" height="58" rx="8" stroke-width="0.5" fill="#f6f8fa" stroke="#d1d9e0"/>
+    <text class="th" x="340" y="496" text-anchor="middle" dominant-baseline="central" fill="#1f2328">飞牛桌面 / 网关 :5666</text>
+    <text class="ts" x="340" y="516" text-anchor="middle" dominant-baseline="central" fill="#59636e">需登录 · 管理页面</text>
+  </g>
+  <g>
+    <rect x="460" y="478" width="180" height="58" rx="8" stroke-width="0.5" fill="#f6f8fa" stroke="#d1d9e0"/>
+    <text class="th" x="550" y="496" text-anchor="middle" dominant-baseline="central" fill="#1f2328">局域网手机 / 电脑</text>
+    <text class="ts" x="550" y="516" text-anchor="middle" dominant-baseline="central" fill="#59636e">无需登录 · 导航页</text>
+  </g>
+  <path class="ln" d="M340 476 L500 288"/>
+  <text class="ts" x="384" y="420" text-anchor="middle" fill="#59636e">app.sock</text>
+  <line class="arr" x1="550" y1="476" x2="550" y2="288"/>
+  <text class="ts" x="572" y="420" fill="#59636e">9800</text>
+</svg>

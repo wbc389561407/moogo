@@ -28,3 +28,6 @@ developer.crt
 # fnpack binary
 fnpack.exe
 fnpack
+
+# Local preview copies
+.workbuddy/preview/

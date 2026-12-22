@@ -368,9 +368,9 @@
         var portsList = item.ports && item.ports.length > 1
           ? item.ports.map(function(p) { return ':' + p; }).join(' / ')
           : ':' + item.port;
-        // 拖拽模式下仍用 <a> 直接跳转，非拖拽模式用 div + onclick 探测
+        // 拖拽模式下仍用 <a>（href 作无 JS 兜底），点击同样走 smartNavigate 探测最快地址
         if (isDraggable) {
-          return '<a class="nav-card draggable" data-id="' + item.id + '" href="' + (item.url || '#') + '" target="_blank" rel="noopener" onclick="recordClick(\'' + item.id + '\')"' + dragAttr + '>' +
+          return '<a class="nav-card draggable" data-id="' + item.id + '" href="' + (item.url || '#') + '" target="_blank" rel="noopener" onclick="return onCardClick(\'' + item.id + '\')"' + dragAttr + '>' +
             (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
             statusBadge +
             iconHtml +
@@ -493,8 +493,11 @@
       var d = drag;
       drag = null;
 
-      // 没真正拖 → 当点击
+      // 没真正拖 → 当点击（onclick 会触发 smartNavigate）
       if (!d.active) return;
+
+      // 真拖过：pointerup 后浏览器仍会派发 click，短暂屏蔽，避免拖完立刻打开新标签
+      _suppressClickUntil = Date.now() + 400;
 
       // 把卡片放回 ghost 的位置
       if (d.ghost && d.ghost.parentNode) {
@@ -548,13 +551,28 @@
       }
     }
 
-    // ===== 智能跳转：并发探测多地址，最快的胜出 =====
-    var _probeCache = {};  // { itemId: { url, time, ts } }  — 30 秒缓存
+    // ===== 智能跳转：并发探测多地址，最快成功响应的胜出 =====
+    var _probeCache = {};  // { itemId: { url, ts } }  — 30 秒内直接用上次胜出的地址
+    var PROBE_TIMEOUT = 2000;  // 探测超时（须 < 5 秒，否则浏览器可能拦截 window.open）
+    var FIRST_PROBE_DELAY = 20;  // 首选地址先发多少毫秒后，再并发备用地址（首选快速失败则不等）
+    var _suppressClickUntil = 0;  // 拖拽结束后短暂屏蔽 click，避免拖完立刻打开新标签
 
     function getItemEndpoints(item) {
       if (item.endpoints && item.endpoints.length) return item.endpoints;
       if (item.url) return [item.url];
       return [];
+    }
+
+    // 拖拽模式下卡片是 <a>，点击也走 smartNavigate，返回 false 阻止 <a> 默认跳转
+    function onCardClick(id) {
+      if (Date.now() < _suppressClickUntil) return false;
+      smartNavigate(id);
+      return false;
+    }
+
+    function openUrl(url, win) {
+      if (win && !win.closed) { win.location.href = url; return; }
+      window.open(url, '_blank');
     }
 
     async function smartNavigate(id) {
@@ -565,12 +583,15 @@
       var urls = getItemEndpoints(item);
       if (!urls.length) return;
 
+      // 在点击的同步调用栈里先打开空白页：await 之后再 window.open 可能被浏览器当成弹窗拦截
+      var win = window.open('', '_blank');
+
       // 检查缓存（30 秒内有效）
       var cached = _probeCache[id];
       var now = Date.now();
       if (cached && (now - cached.ts) < 30000) {
         recordClick(id, true);  // true = 不触发 renderNav
-        window.open(cached.url, '_blank');
+        openUrl(cached.url, win);
         return;
       }
 
@@ -578,11 +599,14 @@
       if (urls.length === 1) {
         _probeCache[id] = { url: urls[0], ts: now };
         recordClick(id, true);
-        window.open(urls[0], '_blank');
+        openUrl(urls[0], win);
         return;
       }
 
-      // 多地址：并发探测
+      // 多地址：错峰探测
+      //   首选地址（endpoints 第一个）立即发；备用地址延迟 FIRST_PROBE_DELAY 后并发。
+      //   首选地址提前快速失败（连接被拒绝等）时立即启动备用，不干等延迟。
+      //   谁先成功响应谁胜出；全部失败立即兜底；超时兜底。
       var card = document.querySelector('.nav-card[data-id="' + id + '"]');
       if (card) {
         card.classList.add('probing');
@@ -591,25 +615,47 @@
         card.appendChild(spinner);
       }
 
-      var winner = null;
-      var probes = urls.map(function(url) {
-        return new Promise(function(resolve) {
-          fetch(url, { mode: 'no-cors', method: 'HEAD', cache: 'no-cache', redirect: 'follow' })
-            .then(function() {
-              if (!winner) winner = url;
-              resolve(url);
-            })
-            .catch(function() { resolve(null); });
-        });
+      function probe(url) {
+        return fetch(url, { mode: 'no-cors', method: 'HEAD', cache: 'no-cache', redirect: 'follow' })
+          .then(function() { return url; })     // 可达（no-cors 下任意 HTTP 状态码都算响应）
+          .catch(function() { return null; });  // 网络错误 / 超时 / 证书错误
+      }
+
+      var firstOk = new Promise(function(resolve) {
+        var pending = 0;   // 尚未出结果的探测数
+        var finished = false;
+        var backupTimer = setTimeout(startBackups, FIRST_PROBE_DELAY);
+
+        function settle(url) {
+          if (finished) return;
+          finished = true;
+          clearTimeout(backupTimer);
+          resolve(url);
+        }
+
+        function track(p) {
+          pending++;
+          p.then(function(url) {
+            pending--;
+            if (url) return settle(url);          // 第一个成功的立即胜出
+            startBackups();                        // 有地址失败 → 备用地址立刻全部启动
+            if (pending === 0) settle(null);      // 全部失败 → 立即兜底，不再等超时
+          });
+        }
+
+        function startBackups() {
+          if (backupTimer === null) return;        // 已启动过
+          clearTimeout(backupTimer);
+          backupTimer = null;
+          urls.slice(1).forEach(function(u) { track(probe(u)); });
+        }
+
+        track(probe(urls[0]));                    // 首选地址立即探测
       });
 
-      // 超时兜底：2 秒
-      var timeout = new Promise(function(r) { setTimeout(function() { r('__timeout__'); }, 2000); });
-
-      await Promise.race([
-        Promise.all(probes),
-        timeout
-      ]);
+      // 超时兜底：所有地址都没响应就用第一个
+      var timeout = new Promise(function(r) { setTimeout(function() { r('__timeout__'); }, PROBE_TIMEOUT); });
+      var res = await Promise.race([firstOk, timeout]);
 
       // 记录点击（不触发 renderNav，避免卡片 DOM 被替换）
       recordClick(id, true);
@@ -622,10 +668,10 @@
         if (sp) sp.remove();
       }
 
-      // 跳转
-      var target = winner || urls[0];  // 全不通就用第一个兜底
-      _probeCache[id] = { url: target, ts: Date.now() };
-      window.open(target, '_blank');
+      // 跳转：只缓存真正探测成功的地址，兜底的下次重新探测
+      var target = (typeof res === 'string' && res !== '__timeout__') ? res : urls[0];
+      if (res === target) _probeCache[id] = { url: target, ts: Date.now() };
+      openUrl(target, win);
     }
 
     function recordClick(id, skipRender) {

@@ -4,33 +4,111 @@
 牛达 MooGo — server.py
 端口检测 + 自动导航 FPK 应用主服务
 
-通过 Unix Socket 提供服务，接入飞牛统一网关。
-第一阶段：最小可运行骨架（占位页面 + 健康检查 API）。
-后续阶段逐步加入端口检测、应用识别、导航页等功能。
+两个入口：
+  1. Unix Socket（飞牛统一网关）→ app       管理页面 + 端口检测 + 全部管理 API（需飞牛管理员登录）
+  2. TCP 端口（局域网直连）      → public_app 导航页 + 只读/排序 API（可选安全入口）
+
+仅依赖 Python 标准库：路由 / 请求 / 响应由同目录的 wsgi_mini.py 提供，不需要 pip 安装任何第三方包。
 """
 
 import os
 import sys
 import time
 import json
-import re
 import socket
 import ipaddress
-
-from flask import Flask, jsonify, request, Response, send_file
+import threading
+from functools import wraps
 from socketserver import ThreadingMixIn, UnixStreamServer
 
-# 端口检测引擎 + 导航持久化
+# 端口检测引擎 + 导航持久化 + 微型 WSGI 框架
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import port_scanner
 import nav_store
+from wsgi_mini import App, Response
+
+# ============================================================
+# 应用信息 / 环境变量（由 cmd/main 注入）
+# ============================================================
+APP_NAME = "moogo"
+APP_VERSION = "1.3.3"
+
+GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
+SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
+APP_DIR = os.environ.get("APP_DIR", os.path.dirname(os.path.abspath(__file__)))
+# 独立 TCP 端口（局域网直接访问，不需要登录飞牛）
+DIRECT_PORT = int(os.environ.get("NASNAV_PORT", "9800"))
+# 安全入口路径（留空则不启用安全入口）
+SECRET_PATH = os.environ.get("NASNAV_SECRET", "").strip().strip("/")
+
+# 网关侧路由前缀（与 app/ui/config 中的 gatewayPrefix / url 一致）
+GW = "/app/moogo"
+
+
+def _get_lan_ip():
+    """获取本机局域网 IP"""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+def _get_nav_url():
+    """拼接导航页完整 URL：局域网 IP + 端口 + 安全入口"""
+    ip = _get_lan_ip()
+    port = DIRECT_PORT
+    if SECRET_PATH:
+        return f"http://{ip}:{port}/{SECRET_PATH}"
+    return f"http://{ip}:{port}/"
+
+
+# 持久数据目录
+def _config_dir():
+    d = os.environ.get("TRIM_PKGVAR")
+    if d:
+        try:
+            os.makedirs(d, exist_ok=True)
+            return d
+        except Exception:
+            pass
+    # 兜底：自动查找飞牛 @appdata 目录
+    import glob
+    for cand in glob.glob("/vol*/@appdata/moogo"):
+        try:
+            os.makedirs(cand, exist_ok=True)
+            return cand
+        except Exception:
+            pass
+    return APP_DIR
+
+CONFIG_DIR = _config_dir()
+
+
+def _read_html(filename):
+    """读取 app 目录下的静态页面"""
+    html_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+    with open(html_path, "r", encoding="utf-8") as f:
+        return Response(f.read(), content_type="text/html; charset=utf-8")
+
+
+def _send_file(path, mimetype):
+    """返回文件内容（图标等小文件，整体读入内存），并允许浏览器缓存一天"""
+    with open(path, "rb") as f:
+        resp = Response(f.read(), content_type=mimetype)
+    resp.set_header("Cache-Control", "public, max-age=86400")
+    return resp
+
 
 # ============================================================
 # Unix Socket WSGI 服务器（不依赖 wsgiref.simple_server）
 # ============================================================
 class WSGIUnixHandler:
-    """处理 Unix Socket 上的 HTTP 请求，转交给 WSGI app（Flask）。
-    
+    """处理 Unix Socket 上的 HTTP 请求，转交给 WSGI app。
+
     参考 wsgiref.simple_server.WSGIRequestHandler，但改为 Unix Socket。
     不依赖 WSGIServer 的 base_environ，自己构建 environ。
     """
@@ -96,7 +174,7 @@ class WSGIUnixHandler:
             headers_sent.append(True)
             return lambda data: (self.wfile.write(data), self.wfile.flush())
 
-        # 调用 Flask app
+        # 调用 WSGI app
         try:
             result = self.server.app(environ, start_response)
             for data in result:
@@ -176,154 +254,177 @@ class ThreadingUnixWSGIServer(ThreadingMixIn, UnixStreamServer):
 
 
 # ============================================================
-# 启动
-# ============================================================
-import threading
-
-def main():
-    # 1. Unix Socket 服务器（飞牛统一网关用）
-    unix_server = ThreadingUnixWSGIServer(SOCKET_PATH, app)
-    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] moogo v{APP_VERSION} listening on: {SOCKET_PATH}")
-    print(f"  Gateway prefix: {GATEWAY_PREFIX}")
-    print(f"  Config dir:     {CONFIG_DIR}")
-
-    # 2. TCP 端口服务器（公开导航页，多线程避免扫描阻塞）
-    from wsgiref.simple_server import WSGIServer, make_server as wsgi_make_server
-    from socketserver import ThreadingMixIn
-    import socket as _socket_module
-
-    class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
-        daemon_threads = True
-
-    # 检查端口是否被占用，占用则递增
-    port = DIRECT_PORT
-    for try_port in range(port, port + 20):
-        try:
-            with _socket_module.socket(_socket_module.AF_INET, _socket_module.SOCK_STREAM) as test_sock:
-                test_sock.setsockopt(_socket_module.SOL_SOCKET, _socket_module.SO_REUSEADDR, 1)
-                test_sock.bind(("0.0.0.0", try_port))
-                port = try_port
-                break
-        except OSError:
-            continue
-
-    # 用多线程 WSGI 服务器，避免后台扫描阻塞前端请求
-    tcp_server = wsgi_make_server("0.0.0.0", port, public_app, server_class=ThreadingWSGIServer)
-    print(f"  Direct HTTP:    http://0.0.0.0:{port} (局域网导航页，无需登录)")
-    sys.stdout.flush()
-
-    # TCP 服务器放后台线程运行
-    tcp_thread = threading.Thread(target=tcp_server.serve_forever, daemon=True)
-    tcp_thread.start()
-
-    # 3. 启动自动扫描：启动时后台扫描一次 + 每 12 小时定时扫描
-    #    JSON 已存在则秒开页面，扫描在后台静默更新
-    nav_store.start_auto_scan()
-
-    # Unix Socket 服务器主线程运行
-    unix_server.serve_forever()
-
-# ============================================================
-# 应用信息
-# ============================================================
-APP_NAME = "moogo"
-APP_VERSION = "1.2.3"
-
-# 环境变量（由 cmd/main 注入）
-GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
-SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
-APP_DIR = os.environ.get("APP_DIR", os.path.dirname(os.path.abspath(__file__)))
-# 独立 TCP 端口（局域网直接访问，不需要登录飞牛）
-DIRECT_PORT = int(os.environ.get("NASNAV_PORT", "9800"))
-# 安全入口路径（留空则不启用安全入口）
-SECRET_PATH = os.environ.get("NASNAV_SECRET", "").strip().strip("/")
-
-def _get_lan_ip():
-    """获取本机局域网 IP"""
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except Exception:
-        return "127.0.0.1"
-
-def _get_nav_url():
-    """拼接导航页完整 URL：局域网 IP + 端口 + 安全入口"""
-    ip = _get_lan_ip()
-    port = DIRECT_PORT
-    if SECRET_PATH:
-        return f"http://{ip}:{port}/{SECRET_PATH}"
-    return f"http://{ip}:{port}/"
-
-# 持久数据目录
-def _config_dir():
-    d = os.environ.get("TRIM_PKGVAR")
-    if d:
-        try:
-            os.makedirs(d, exist_ok=True)
-            return d
-        except Exception:
-            pass
-    # 兜底：自动查找飞牛 @appdata 目录
-    import glob
-    for cand in glob.glob("/vol*/@appdata/moogo"):
-        try:
-            os.makedirs(cand, exist_ok=True)
-            return cand
-        except Exception:
-            pass
-    return APP_DIR
-
-CONFIG_DIR = _config_dir()
-
-# ============================================================
-# Flask 应用
-# ============================================================
-app = Flask(__name__)
-
-# ============================================================
 # 网关用户上下文
 # ============================================================
-def get_gateway_user():
+def get_gateway_user(req):
     """读取飞牛统一网关转发的可信用户上下文"""
-    h = request.headers
-    uid = (h.get("X-Trim-Userid") or "").strip()
+    uid = (req.header("X-Trim-Userid") or "").strip()
     return {
         "uid": uid or None,
-        "username": (h.get("X-Trim-Username") or "").strip() or None,
-        "isAdmin": (h.get("X-Trim-Isadmin") or "").strip().lower() == "true",
+        "username": (req.header("X-Trim-Username") or "").strip() or None,
+        "isAdmin": (req.header("X-Trim-Isadmin") or "").strip().lower() == "true",
         "authenticated": bool(uid),
     }
 
 
-def require_admin():
+def require_admin(fn):
     """装饰器：要求经网关鉴权且为管理员"""
-    from functools import wraps
+    @wraps(fn)
+    def wrapper(req, *args, **kwargs):
+        u = get_gateway_user(req)
+        if not u["authenticated"]:
+            return Response.json({"ok": False, "error": "unauthorized: gateway login required"}, 403)
+        if not u["isAdmin"]:
+            return Response.json({"ok": False, "error": "forbidden: admin required"}, 403)
+        return fn(req, *args, **kwargs)
+    return wrapper
 
-    def decorator(fn):
-        @wraps(fn)
-        def wrapper(*args, **kwargs):
-            u = get_gateway_user()
-            if not u["authenticated"]:
-                return jsonify({"ok": False, "error": "unauthorized: gateway login required"}), 403
-            if not u["isAdmin"]:
-                return jsonify({"ok": False, "error": "forbidden: admin required"}), 403
-            return fn(*args, **kwargs)
-        return wrapper
-    return decorator
+
+def _noop(fn):
+    """空鉴权装饰器：公开端口侧的写接口由 before_request 的安全入口保护"""
+    return fn
 
 
 # ============================================================
-# API 路由（网关专用 — 需要飞牛登录）
-# 注意：不带 /api/* 根路径别名，管理接口只在网关内可见
+# 导航标签 API — 网关侧与公开侧共用同一份实现
 # ============================================================
+def _register_nav_api(target, prefix, guard, extended):
+    """把导航标签 API 注册到指定 App。
 
-@app.route("/app/moogo/api/health")
-def api_health():
+    target:   wsgi_mini.App
+    prefix:   路由前缀（网关侧 "/app/moogo"，公开侧 ""）
+    guard:    写接口的鉴权装饰器（网关侧 require_admin，公开侧 _noop）
+    extended: True 时额外注册仅管理页面使用的接口
+              （触发扫描、删除、创建、单步重排、修改点击数）
+    """
+    base = prefix + "/api/nav"
+
+    @target.route(base + "/config")
+    def nav_config(req):
+        """读取导航配置（JSON 文件），不存在则初始化"""
+        data = nav_store.load_nav_data()
+        if data is None:
+            data = nav_store.initialize_nav_data()
+        return Response.json({"ok": True, "data": data})
+
+    @target.route(base + "/scan/status")
+    def nav_scan_status(req):
+        """查询扫描状态（前端轮询）"""
+        return Response.json({"ok": True, "status": nav_store.get_scan_status()})
+
+    @target.route(base + "/click", methods=["POST"])
+    @guard
+    def nav_click(req):
+        """记录标签点击"""
+        item_id = (req.get_json(silent=True) or {}).get("id")
+        if not item_id:
+            return Response.json({"ok": False, "error": "id required"}, 400)
+        return Response.json({"ok": nav_store.record_click(item_id)})
+
+    @target.route(base + "/item", methods=["PUT"])
+    @guard
+    def nav_update_item(req):
+        """编辑标签"""
+        body = req.get_json(silent=True) or {}
+        item_id = body.get("id")
+        if not item_id:
+            return Response.json({"ok": False, "error": "id required"}, 400)
+        updates = {key: body[key] for key in
+                   ("name", "remark", "category", "status", "visible", "custom_order", "endpoints")
+                   if key in body}
+        return Response.json({"ok": nav_store.update_item(item_id, updates)})
+
+    @target.route(base + "/sort", methods=["POST"])
+    @guard
+    def nav_sort(req):
+        """设置排序策略（port / click / seq / custom）"""
+        strategy = (req.get_json(silent=True) or {}).get("strategy")
+        if not strategy:
+            return Response.json({"ok": False, "error": "strategy required"}, 400)
+        return Response.json({"ok": nav_store.set_sort_strategy(strategy)})
+
+    @target.route(base + "/reorder-all", methods=["POST"])
+    @guard
+    def nav_reorder_all(req):
+        """按 DOM 顺序重新编号 custom_order"""
+        ids = (req.get_json(silent=True) or {}).get("ids")
+        if not ids or not isinstance(ids, list):
+            return Response.json({"ok": False, "error": "ids list required"}, 400)
+        return Response.json({"ok": nav_store.reorder_all(ids)})
+
+    @target.route(base + "/icon/<filename>")
+    def nav_icon(req, filename):
+        """返回图标文件"""
+        icon_path = nav_store.get_icon_path(filename)
+        if icon_path:
+            return _send_file(icon_path, "image/png")
+        return Response("Not found", 404)
+
+    if not extended:
+        return
+
+    @target.route(base + "/scan", methods=["POST"])
+    @guard
+    def nav_scan(req):
+        """触发后台扫描，立即返回 scan_id"""
+        return Response.json({"ok": True, "scan_id": nav_store.start_background_scan()})
+
+    @target.route(base + "/click-set", methods=["POST"])
+    @guard
+    def nav_click_set(req):
+        """直接设置点击次数（管理页面编辑用）"""
+        body = req.get_json(silent=True) or {}
+        item_id = body.get("id")
+        if not item_id:
+            return Response.json({"ok": False, "error": "id required"}, 400)
+        return Response.json({"ok": nav_store.set_click_count(item_id, int(body.get("count", 0)))})
+
+    @target.route(base + "/delete", methods=["POST"])
+    @guard
+    def nav_delete(req):
+        """删除标签（同时清理图标）"""
+        item_id = (req.get_json(silent=True) or {}).get("id")
+        if not item_id:
+            return Response.json({"ok": False, "error": "id required"}, 400)
+        return Response.json({"ok": nav_store.delete_item(item_id)})
+
+    @target.route(base + "/create", methods=["POST"])
+    @guard
+    def nav_create(req):
+        """手动创建标签"""
+        body = req.get_json(silent=True) or {}
+        name, url, port = body.get("name"), body.get("url"), body.get("port")
+        if not name or not url or not port:
+            return Response.json({"ok": False, "error": "name, url, port required"}, 400)
+        ok, result = nav_store.create_item(
+            name, url, int(port), body.get("remark", ""), body.get("visible", True), body.get("endpoints"))
+        return Response.json({"ok": ok, "id": result if ok else None, "error": result if not ok else None})
+
+    @target.route(base + "/reorder", methods=["POST"])
+    @guard
+    def nav_reorder(req):
+        """拖拽重排（source_id/target_id）或单步上移下移（id/direction）"""
+        body = req.get_json(silent=True) or {}
+        source_id, target_id = body.get("source_id"), body.get("target_id")
+        if source_id and target_id:
+            return Response.json({"ok": nav_store.reorder_item(source_id, target_id)})
+        item_id, direction = body.get("id"), body.get("direction")
+        if item_id and direction:
+            return Response.json({"ok": nav_store.swap_custom_order(item_id, direction)})
+        return Response.json({"ok": False, "error": "source_id and target_id required"}, 400)
+
+
+# ============================================================
+# 网关应用（飞牛统一网关 — 需要登录；管理接口要求管理员）
+# 注意：管理接口只挂在 /app/moogo 下，公开端口不提供这些路径
+# ============================================================
+app = App("moogo")
+
+
+@app.route(GW + "/api/health")
+def api_health(req):
     """健康检查 — 验证应用存活"""
-    return jsonify({
+    return Response.json({
         "ok": True,
         "app": APP_NAME,
         "version": APP_VERSION,
@@ -334,341 +435,57 @@ def api_health():
     })
 
 
-@app.route("/app/moogo/api/me")
-def api_me():
+@app.route(GW + "/api/me")
+def api_me(req):
     """返回当前网关登录用户"""
-    return jsonify(get_gateway_user())
+    return Response.json(get_gateway_user(req))
 
 
-@app.route("/app/moogo/api/ports")
-def api_ports():
+@app.route(GW + "/api/ports")
+def api_ports(req):
     """端口检测接口 — 走缓存（60秒），不实时扫描"""
     data = port_scanner.scan_all_ports()
-    return jsonify({
-        "ok": "error" not in data,
-        **data,
-    })
+    return Response.json({"ok": "error" not in data, **data})
 
 
-@app.route("/app/moogo/api/ports/scan", methods=["POST"])
-def api_ports_scan():
+@app.route(GW + "/api/ports/scan", methods=["POST"])
+def api_ports_scan(req):
     """触发端口扫描（异步），刷新缓存。立即返回 scan_id"""
-    scan_id = port_scanner.start_scan()
-    return jsonify({"ok": True, "scan_id": scan_id})
+    return Response.json({"ok": True, "scan_id": port_scanner.start_scan()})
 
 
-@app.route("/app/moogo/api/ports/scan/status")
-def api_ports_scan_status():
+@app.route(GW + "/api/ports/scan/status")
+def api_ports_scan_status(req):
     """查询端口扫描状态（前端轮询）"""
-    status = port_scanner.get_scan_status()
-    return jsonify({"ok": True, "status": status})
+    return Response.json({"ok": True, "status": port_scanner.get_scan_status()})
 
 
-@app.route("/app/moogo/api/nav")
-def api_nav():
+@app.route(GW + "/api/nav")
+def api_nav_legacy(req):
     """导航页数据接口（旧接口，保留兼容）"""
     items = port_scanner.get_nav_items()
-    return jsonify({
-        "ok": True,
-        "items": items,
-        "count": len(items),
-    })
-
-# 网关端导航管理 API（与 public_app 相同的路由，供管理页面使用）
-@app.route("/app/moogo/api/nav/config")
-def gw_nav_config():
-    data = nav_store.load_nav_data()
-    if data is None:
-        data = nav_store.initialize_nav_data()
-    return jsonify({"ok": True, "data": data})
-
-@app.route("/app/moogo/api/nav/scan", methods=["POST"])
-@require_admin()
-def gw_nav_scan():
-    scan_id = nav_store.start_background_scan()
-    return jsonify({"ok": True, "scan_id": scan_id})
-
-@app.route("/app/moogo/api/nav/scan/status")
-def gw_nav_scan_status():
-    status = nav_store.get_scan_status()
-    return jsonify({"ok": True, "status": status})
-
-@app.route("/app/moogo/api/nav/click", methods=["POST"])
-@require_admin()
-def gw_nav_click():
-    body = request.get_json(silent=True) or {}
-    item_id = body.get("id")
-    if not item_id:
-        return jsonify({"ok": False, "error": "id required"}), 400
-    ok = nav_store.record_click(item_id)
-    return jsonify({"ok": ok})
-
-@app.route("/app/moogo/api/nav/click-set", methods=["POST"])
-@require_admin()
-def gw_nav_click_set():
-    body = request.get_json(silent=True) or {}
-    item_id = body.get("id")
-    count = body.get("count", 0)
-    if not item_id:
-        return jsonify({"ok": False, "error": "id required"}), 400
-    ok = nav_store.set_click_count(item_id, int(count))
-    return jsonify({"ok": ok})
-
-@app.route("/app/moogo/api/nav/item", methods=["PUT"])
-@require_admin()
-def gw_nav_update_item():
-    body = request.get_json(silent=True) or {}
-    item_id = body.get("id")
-    if not item_id:
-        return jsonify({"ok": False, "error": "id required"}), 400
-    updates = {}
-    for key in ("name", "remark", "category", "status", "visible", "custom_order", "endpoints"):
-        if key in body:
-            updates[key] = body[key]
-    ok = nav_store.update_item(item_id, updates)
-    return jsonify({"ok": ok})
-
-@app.route("/app/moogo/api/nav/delete", methods=["POST"])
-@require_admin()
-def gw_nav_delete():
-    body = request.get_json(silent=True) or {}
-    item_id = body.get("id")
-    if not item_id:
-        return jsonify({"ok": False, "error": "id required"}), 400
-    ok = nav_store.delete_item(item_id)
-    return jsonify({"ok": ok})
-
-@app.route("/app/moogo/api/nav/create", methods=["POST"])
-@require_admin()
-def gw_nav_create():
-    """手动创建标签"""
-    body = request.get_json(silent=True) or {}
-    name = body.get("name")
-    url = body.get("url")
-    port = body.get("port")
-    if not name or not url or not port:
-        return jsonify({"ok": False, "error": "name, url, port required"}), 400
-    ok, result = nav_store.create_item(name, url, int(port), body.get("remark", ""), body.get("visible", True), body.get("endpoints"))
-    return jsonify({"ok": ok, "id": result if ok else None, "error": result if not ok else None})
-
-@app.route("/app/moogo/api/nav/sort", methods=["POST"])
-@require_admin()
-def gw_nav_sort():
-    body = request.get_json(silent=True) or {}
-    strategy = body.get("strategy")
-    if not strategy:
-        return jsonify({"ok": False, "error": "strategy required"}), 400
-    ok = nav_store.set_sort_strategy(strategy)
-    return jsonify({"ok": ok})
-
-@app.route("/app/moogo/api/nav/reorder", methods=["POST"])
-@require_admin()
-def gw_nav_reorder():
-    body = request.get_json(silent=True) or {}
-    source_id = body.get("source_id")
-    target_id = body.get("target_id")
-    if source_id and target_id:
-        ok = nav_store.reorder_item(source_id, target_id)
-        return jsonify({"ok": ok})
-    item_id = body.get("id")
-    direction = body.get("direction")
-    if item_id and direction:
-        ok = nav_store.swap_custom_order(item_id, direction)
-        return jsonify({"ok": ok})
-    return jsonify({"ok": False, "error": "source_id and target_id required"}), 400
-
-@app.route("/app/moogo/api/nav/reorder-all", methods=["POST"])
-@require_admin()
-def gw_nav_reorder_all():
-    """按 DOM 顺序重新编号 custom_order"""
-    body = request.get_json(silent=True) or {}
-    ids = body.get("ids")
-    if not ids or not isinstance(ids, list):
-        return jsonify({"ok": False, "error": "ids list required"}), 400
-    ok = nav_store.reorder_all(ids)
-    return jsonify({"ok": ok})
-
-@app.route("/app/moogo/api/nav/icon/<filename>")
-def gw_nav_icon(filename):
-    icon_path = nav_store.get_icon_path(filename)
-    if icon_path:
-        return send_file(icon_path, mimetype="image/png")
-    return Response("Not found", status=404)
+    return Response.json({"ok": True, "items": items, "count": len(items)})
 
 
-# ============================================================
-# 主页面（网关 — 完整管理面板）
-# ============================================================
-@app.route("/app/moogo/")
-@app.route("/app/moogo")
-def index():
-    """管理页面 — 返回独立 HTML 文件"""
-    html_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin_page.html")
+_register_nav_api(app, GW, guard=require_admin, extended=True)
+
+
+@app.route(GW)
+def index(req):
+    """管理页面 — 返回独立 HTML 文件（/app/moogo 与 /app/moogo/ 等价）"""
     try:
-        with open(html_path, "r", encoding="utf-8") as f:
-            html = f.read()
-        return Response(html, content_type="text/html; charset=utf-8")
+        return _read_html("admin_page.html")
     except Exception:
-        return Response("Error loading admin page", status=500)
+        return Response("Error loading admin page", 500)
 
-@app.route("/app/moogo/logo.png")
-def gw_logo():
+
+@app.route(GW + "/logo.png")
+def gw_logo(req):
     """应用 logo"""
     logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo.png")
     if os.path.exists(logo_path):
-        return send_file(logo_path, mimetype="image/png")
-    return Response("Not found", status=404)
-
-
-# ============================================================
-# 公开导航页（独立端口 — 局域网无需登录）
-# ============================================================
-public_app = Flask(__name__)
-
-@public_app.before_request
-def check_lan_only():
-    """限制 9800 端口仅局域网可访问，拒绝公网请求"""
-    remote = request.remote_addr or ""
-    # 本机回环直接放行
-    if remote in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
-        return None
-    try:
-        ip = ipaddress.ip_address(remote)
-        # 私网地址（10.x / 172.16-31.x / 192.168.x）、链路本地、本机 — 放行
-        if ip.is_private or ip.is_loopback or ip.is_link_local:
-            return None
-    except ValueError:
-        pass
-    # 非局域网 IP，拒绝
-    return Response("Forbidden: LAN access only", status=403,
-                    content_type="text/plain; charset=utf-8")
-
-@public_app.before_request
-def check_secret():
-    """安全入口：配置了 SECRET_PATH 后，只有访问安全入口路径才能打开导航页。
-    有 cookie 时 API 请求放行，但页面入口仍需走安全入口路径。
-    """
-    if not SECRET_PATH:
-        return None  # 未配置安全入口，全部放行
-
-    from flask import request as req
-
-    path = req.path.strip("/")
-
-    # logo.png 始终放行
-    if path == "logo.png":
-        return None
-
-    # 访问安全入口路径 → 返回导航页 + 设 cookie
-    if path == SECRET_PATH or path == SECRET_PATH + "/":
-        html_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nav_page.html")
-        try:
-            with open(html_path, "r", encoding="utf-8") as f:
-                html = f.read()
-            resp = Response(html, content_type="text/html; charset=utf-8")
-            resp.set_cookie("moogo_authed", "1", max_age=86400)
-            return resp
-        except Exception:
-            return Response("Error", status=500)
-
-    # 有 cookie → API 请求放行
-    if req.cookies.get("moogo_authed") == "1":
-        if path.startswith("api/"):
-            return None
-        # 有 cookie 但访问的不是安全入口路径也不是 API → are you ok ?
-        return Response("are you ok ?", content_type="text/plain; charset=utf-8")
-
-    # 无 cookie 的 API 请求
-    if path.startswith("api/"):
-        return jsonify({"ok": False, "error": "unauthorized"}), 403
-
-    # 其他所有请求 → are you ok ?
-    return Response("are you ok ?", content_type="text/plain; charset=utf-8")
-
-@public_app.route("/")
-def public_index():
-    """公开导航页 — before_request 已处理安全入口检查"""
-    html_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nav_page.html")
-    try:
-        with open(html_path, "r", encoding="utf-8") as f:
-            html = f.read()
-        return Response(html, content_type="text/html; charset=utf-8")
-    except Exception:
-        return Response("Error loading page", status=500)
-
-@public_app.route("/logo.png")
-def public_logo():
-    """应用 logo"""
-    logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo.png")
-    if os.path.exists(logo_path):
-        return send_file(logo_path, mimetype="image/png")
-    return Response("Not found", status=404)
-
-@public_app.route("/api/nav/config")
-def public_nav_config():
-    """读取导航配置（JSON 文件），不存在则初始化"""
-    data = nav_store.load_nav_data()
-    if data is None:
-        data = nav_store.initialize_nav_data()
-    return jsonify({"ok": True, "data": data})
-
-@public_app.route("/api/nav/scan/status")
-def public_nav_scan_status():
-    """查询扫描状态（前端轮询）"""
-    status = nav_store.get_scan_status()
-    return jsonify({"ok": True, "status": status})
-
-@public_app.route("/api/nav/click", methods=["POST"])
-def public_nav_click():
-    """记录标签点击"""
-    body = request.get_json(silent=True) or {}
-    item_id = body.get("id")
-    if not item_id:
-        return jsonify({"ok": False, "error": "id required"}), 400
-    ok = nav_store.record_click(item_id)
-    return jsonify({"ok": ok})
-
-@public_app.route("/api/nav/sort", methods=["POST"])
-def public_nav_sort():
-    """设置排序策略（受 before_request cookie 鉴权保护）"""
-    body = request.get_json(silent=True) or {}
-    strategy = body.get("strategy")
-    if not strategy:
-        return jsonify({"ok": False, "error": "strategy required"}), 400
-    ok = nav_store.set_sort_strategy(strategy)
-    return jsonify({"ok": ok})
-
-@public_app.route("/api/nav/reorder-all", methods=["POST"])
-def public_nav_reorder_all():
-    """按 DOM 顺序重新编号 custom_order（受 before_request cookie 鉴权保护）"""
-    body = request.get_json(silent=True) or {}
-    ids = body.get("ids")
-    if not ids or not isinstance(ids, list):
-        return jsonify({"ok": False, "error": "ids list required"}), 400
-    ok = nav_store.reorder_all(ids)
-    return jsonify({"ok": ok})
-
-@public_app.route("/api/nav/item", methods=["PUT"])
-def public_nav_update_item():
-    """编辑标签（受 before_request cookie 鉴权保护）"""
-    body = request.get_json(silent=True) or {}
-    item_id = body.get("id")
-    if not item_id:
-        return jsonify({"ok": False, "error": "id required"}), 400
-    updates = {}
-    for key in ("name", "remark", "category", "status", "visible", "custom_order", "endpoints"):
-        if key in body:
-            updates[key] = body[key]
-    ok = nav_store.update_item(item_id, updates)
-    return jsonify({"ok": ok})
-
-@public_app.route("/api/nav/icon/<filename>")
-def public_nav_icon(filename):
-    """返回图标文件"""
-    icon_path = nav_store.get_icon_path(filename)
-    if icon_path:
-        return send_file(icon_path, mimetype="image/png")
-    return Response("Not found", status=404)
+        return _send_file(logo_path, "image/png")
+    return Response("Not found", 404)
 
 
 # ============================================================
@@ -685,24 +502,24 @@ GITHUB_API_MIRRORS = [
 ]
 _update_cache = {"data": None, "ts": 0}  # 5 分钟缓存
 
-@app.route("/app/moogo/api/update/check", methods=["GET"])
-def gw_update_check():
+@app.route(GW + "/api/update/check", methods=["GET"])
+def gw_update_check(req):
     """检查 GitHub 最新 release，比对版本号（仅提醒，不下载不安装）"""
     now = time.time()
     # 5 分钟缓存（仅缓存成功结果）
     if _update_cache["data"] and _update_cache["data"].get("has_update") is not None and "error" not in _update_cache["data"] and (now - _update_cache["ts"]) < 300:
-        return jsonify(_update_cache["data"])
+        return Response.json(_update_cache["data"])
 
     # 依次尝试 GitHub API 和镜像
     release = None
     last_error = None
     for api_url in GITHUB_API_MIRRORS:
         try:
-            req = _urllib_request.Request(api_url, headers={
+            request = _urllib_request.Request(api_url, headers={
                 "User-Agent": "moogo/1.0",
                 "Accept": "application/vnd.github+json",
             })
-            resp = _urllib_request.urlopen(req, timeout=8)
+            resp = _urllib_request.urlopen(request, timeout=8)
             release = json.loads(resp.read().decode("utf-8"))
             if release and release.get("tag_name"):
                 break
@@ -711,7 +528,7 @@ def gw_update_check():
             continue
 
     if not release or not release.get("tag_name"):
-        return jsonify({"has_update": False, "error": last_error or "无法访问 GitHub"}), 200
+        return Response.json({"has_update": False, "error": last_error or "无法访问 GitHub"})
 
     tag = release.get("tag_name", "")  # v1.0.4
     latest_version = tag.lstrip("v")
@@ -724,25 +541,147 @@ def gw_update_check():
             download_url = asset.get("browser_download_url", "")
             break
 
-    release_notes = release.get("body", "") or ""
-
-    has_update = (latest_version != current_version)
-
     result = {
-        "has_update": has_update,
+        "has_update": (latest_version != current_version),
         "current_version": current_version,
         "latest_version": latest_version,
         "download_url": download_url,
-        "release_notes": release_notes,
+        "release_notes": release.get("body", "") or "",
         "release_url": release.get("html_url", ""),
     }
     _update_cache["data"] = result
     _update_cache["ts"] = now
-    return jsonify(result)
+    return Response.json(result)
 
 
 # ============================================================
-# 启动入口
+# 公开导航页应用（独立 TCP 端口 — 局域网无需登录）
 # ============================================================
+public_app = App("moogo-public")
+
+
+@public_app.before_request
+def check_lan_only(req):
+    """限制 9800 端口仅局域网可访问，拒绝公网请求"""
+    remote = req.remote_addr or ""
+    # 本机回环直接放行
+    if remote in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+        return None
+    try:
+        ip = ipaddress.ip_address(remote)
+        # 私网地址（10.x / 172.16-31.x / 192.168.x）、链路本地、本机 — 放行
+        if ip.is_private or ip.is_loopback or ip.is_link_local:
+            return None
+    except ValueError:
+        pass
+    # 非局域网 IP，拒绝
+    return Response("Forbidden: LAN access only", 403)
+
+
+@public_app.before_request
+def check_secret(req):
+    """安全入口：配置了 SECRET_PATH 后，只有访问安全入口路径才能打开导航页。
+    有 cookie 时 API 请求放行，但页面入口仍需走安全入口路径。
+    """
+    if not SECRET_PATH:
+        return None  # 未配置安全入口，全部放行
+
+    path = req.path.strip("/")
+
+    # logo.png 始终放行
+    if path == "logo.png":
+        return None
+
+    # 访问安全入口路径 → 返回导航页 + 设 cookie（24 小时）
+    if path == SECRET_PATH:
+        try:
+            resp = _read_html("nav_page.html")
+        except Exception:
+            return Response("Error", 500)
+        resp.set_cookie("moogo_authed", "1", max_age=86400)
+        return resp
+
+    # 有 cookie → API 请求放行
+    if req.cookies.get("moogo_authed") == "1":
+        if path.startswith("api/"):
+            return None
+        # 有 cookie 但访问的不是安全入口路径也不是 API → are you ok ?
+        return Response("are you ok ?")
+
+    # 无 cookie 的 API 请求
+    if path.startswith("api/"):
+        return Response.json({"ok": False, "error": "unauthorized"}, 403)
+
+    # 其他所有请求 → are you ok ?
+    return Response("are you ok ?")
+
+
+@public_app.route("/")
+def public_index(req):
+    """公开导航页 — before_request 已处理安全入口检查"""
+    try:
+        return _read_html("nav_page.html")
+    except Exception:
+        return Response("Error loading page", 500)
+
+
+@public_app.route("/logo.png")
+def public_logo(req):
+    """应用 logo"""
+    logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo.png")
+    if os.path.exists(logo_path):
+        return _send_file(logo_path, "image/png")
+    return Response("Not found", 404)
+
+
+_register_nav_api(public_app, "", guard=_noop, extended=False)
+
+
+# ============================================================
+# 启动
+# ============================================================
+def main():
+    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] moogo v{APP_VERSION} starting "
+          f"(Python {sys.version.split()[0]}, stdlib only)")
+
+    # 1. Unix Socket 服务器（飞牛统一网关用）
+    unix_server = ThreadingUnixWSGIServer(SOCKET_PATH, app)
+    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] listening on: {SOCKET_PATH}")
+    print(f"  Gateway prefix: {GATEWAY_PREFIX}")
+    print(f"  Config dir:     {CONFIG_DIR}")
+
+    # 2. TCP 端口服务器（公开导航页，多线程避免扫描阻塞）
+    from wsgiref.simple_server import WSGIServer, make_server as wsgi_make_server
+
+    class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
+        daemon_threads = True
+
+    # 检查端口是否被占用，占用则递增
+    port = DIRECT_PORT
+    for try_port in range(port, port + 20):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as test_sock:
+                test_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                test_sock.bind(("0.0.0.0", try_port))
+                port = try_port
+                break
+        except OSError:
+            continue
+
+    tcp_server = wsgi_make_server("0.0.0.0", port, public_app, server_class=ThreadingWSGIServer)
+    print(f"  Direct HTTP:    http://0.0.0.0:{port} (局域网导航页，无需登录)")
+    sys.stdout.flush()
+
+    # TCP 服务器放后台线程运行
+    threading.Thread(target=tcp_server.serve_forever, daemon=True).start()
+
+    # 3. 启动自动扫描：启动时后台扫描一次 + 每 12 小时定时扫描
+    #    JSON 已存在则秒开页面，扫描在后台静默更新
+    nav_store.start_auto_scan()
+
+    # Unix Socket 服务器主线程运行
+    unix_server.serve_forever()
+
+
 if __name__ == "__main__":
     main()
