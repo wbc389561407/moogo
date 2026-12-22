@@ -242,15 +242,57 @@ def _read_manifest(manifest_path, appname):
         return None
 
 
-def identify_fnos_app(pid):
+def _find_app_by_service_port(port):
+    """通过端口号反查飞牛应用
+
+    遍历所有已安装飞牛应用的 manifest service_port 字段，
+    如果某个应用声明了该端口作为 service_port，返回该应用信息。
+
+    这解决了「运行时依赖」问题：例如 Octop 的进程可执行文件路径是
+    /var/apps/python312/target/bin/python3.12，cmdline 路径匹配会
+    误识别为 python312，但 octop-native 的 manifest 声明了 service_port=8089，
+    通过端口反查可以正确归属。
+    """
+    if not port:
+        return None
+
+    apps = _scan_fnos_apps()
+    for appname, info in apps.items():
+        sp = info.get("service_port")
+        if sp and str(sp) == str(port):
+            return {
+                "type": "fnos_app",
+                "name": info["display_name"],
+                "icon": info.get("icon"),
+                "detail": f"飞牛应用 · {appname}",
+                "appname": appname,
+            }
+
+    return None
+
+
+def identify_fnos_app(pid, port=None):
     """通过 PID 反查飞牛应用
 
-    策略：
-    1. 读 /proc/<pid>/cmdline，匹配 /vol*/@appcenter/<appname>/ 或 /usr/local/apps/@appcenter/<appname>/
-    2. 匹配到的 appname 去 /var/apps/<appname>/manifest 读取应用信息
+    策略（按优先级）：
+    1. 端口反查：如果传入了 port，先检查是否有飞牛应用声明了该端口为 service_port。
+       这能正确识别「运行时依赖」场景，例如 Octop 用 python3.12 运行，
+       cmdline 路径指向 python312 目录，但 service_port=8089 属于 octop-native。
+    2. cmdline 路径匹配：读 /proc/<pid>/cmdline，匹配 /vol*/@appcenter/<appname>/
+       或 /usr/local/apps/@appcenter/<appname>/ 或 /var/apps/<appname>/
+       匹配到的 appname 去 manifest 读取应用信息。
+       注意：不跳过没有 service_port 的应用，因为很多飞牛应用（如 Lucky、moogo）
+       没有在 manifest 中声明 service_port，但它们确实是飞牛应用且有图标。
+       「运行时依赖」误匹配（如 python312）已由策略1的端口反查优先解决。
     """
     if not pid:
         return None
+
+    # 策略1：端口反查（最高优先级）
+    if port:
+        app_by_port = _find_app_by_service_port(port)
+        if app_by_port:
+            return app_by_port
 
     try:
         cmdline = _read_proc_file(pid, "cmdline")
@@ -261,17 +303,19 @@ def identify_fnos_app(pid):
         # 路径格式：/vol1/@appcenter/syncthing/server/syncthing
         #          /usr/local/apps/@appcenter/trim.media/trim-media
         #          /vol1/@appcenter/fnblackboard/server/fnblackboard
+        #          /vol1/@appcenter/Lucky/bin/amd64/lucky
         patterns = [
             r'/vol\d+/@appcenter/([^/]+)/',
             r'/usr/local/apps/@appcenter/([^/]+)/',
             r'/var/apps/([^/]+)/',
         ]
 
+        apps = _scan_fnos_apps()
+
         for pattern in patterns:
             m = re.search(pattern, cmdline)
             if m:
                 appname = m.group(1)
-                apps = _scan_fnos_apps()
                 if appname in apps:
                     info = apps[appname]
                     return {
@@ -557,14 +601,14 @@ def identify_system_service(process_name, pid):
 # 5. 归属识别 — 统一入口
 # ============================================================
 
-def identify_port_owner(pid, process_name):
+def identify_port_owner(pid, process_name, port=None):
     """三层识别端口归属
 
     返回 dict: type, name, icon, detail
     type: fnos_app / docker / docker_proxy / system / kernel / unknown
     """
-    # 第一层：飞牛应用
-    fnos_app = identify_fnos_app(pid)
+    # 第一层：飞牛应用（传入 port 优先用 service_port 反查）
+    fnos_app = identify_fnos_app(pid, port)
     if fnos_app:
         return fnos_app
 
@@ -812,7 +856,7 @@ def _do_scan_all_ports():
             continue
         seen[key] = True
 
-        owner = identify_port_owner(p.get("pid"), p.get("process"))
+        owner = identify_port_owner(p.get("pid"), p.get("process"), p.get("port"))
         reach = classify_reachability(p["addr"], p["proto"])
 
         results.append({

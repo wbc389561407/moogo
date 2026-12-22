@@ -227,7 +227,7 @@ def main():
 # 应用信息
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.2"
 
 # 环境变量（由 cmd/main 注入）
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")

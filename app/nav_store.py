@@ -111,6 +111,9 @@ def load_nav_data():
                     item["custom_order"] = item.get("seq", 0)
                 if "visible" not in item:
                     item["visible"] = True  # 旧数据默认可见
+                # 兼容旧数据：没有 icon_source 的默认为 auto
+                if "icon_source" not in item:
+                    item["icon_source"] = "auto"
                 # 兼容旧数据：没有 endpoints 的用 [url] 初始化
                 if "endpoints" not in item:
                     item["endpoints"] = [item["url"]] if item.get("url") else []
@@ -157,23 +160,37 @@ def _icon_url(port):
     return None
 
 def _try_fnos_app_icon(port, source_type, source_detail):
-    """方式1：飞牛应用图标 — 直接复制本地文件"""
+    """方式1：飞牛应用图标 — 多路径搜索 + 复制本地文件
+
+    图标搜索路径（按优先级）：
+      /var/apps/<appname>/ICON_256.PNG    — 飞牛标准大图标
+      /var/apps/<appname>/ICON.PNG        — 飞牛标准图标
+      /vol1/@appcenter/<appname>/ui/images/icon_256.png  — 应用自带 UI 图标
+      /vol1/@appcenter/<appname>/ui/images/icon_64.png   — 应用自带小图标
+      /vol1/@appcenter/<appname>/ICON_256.PNG            — 部分应用图标在根目录
+      /vol1/@appcenter/<appname>/ICON.PNG
+      /vol1/@appcenter/<appname>/logo.png                — moogo 等应用的 logo
+      /vol1/@appcenter/<appname>/ui/images/icon_32.png   — 更小的兜底
+    """
     if source_type != "fnos_app":
         return False
 
     # 从 source_detail 提取 appname（格式："飞牛应用 · <appname>"）
-    import re
     m = re.search(r'飞牛应用 · (.+?)$', source_detail or "")
     if not m:
         return False
     appname = m.group(1).strip()
 
-    # 尝试多个可能的图标路径
+    # 尝试多个可能的图标路径（从大到小、从标准到兜底）
     icon_candidates = [
         f"/var/apps/{appname}/ICON_256.PNG",
         f"/var/apps/{appname}/ICON.PNG",
         f"/vol1/@appcenter/{appname}/ui/images/icon_256.png",
         f"/vol1/@appcenter/{appname}/ui/images/icon_64.png",
+        f"/vol1/@appcenter/{appname}/ui/images/icon_32.png",
+        f"/vol1/@appcenter/{appname}/ICON_256.PNG",
+        f"/vol1/@appcenter/{appname}/ICON.PNG",
+        f"/vol1/@appcenter/{appname}/logo.png",
     ]
 
     for src in icon_candidates:
@@ -188,41 +205,110 @@ def _try_fnos_app_icon(port, source_type, source_detail):
     return False
 
 def _try_favicon_icon(port, protocol="http"):
-    """方式2：下载 favicon"""
+    """方式2：下载 favicon（多策略）
+
+    策略 2a：直接请求 /favicon.ico
+    策略 2b：请求首页 HTML，解析 <link rel="icon"> / <link rel="apple-touch-icon"> 提取图标 URL
+    策略 2c：尝试 /favicon.svg
+    """
     if port == int(os.environ.get("NASNAV_PORT", "9800")):
         return False  # 不下载自己的
 
-    # 先试 HTTP
     for scheme in ("http", "https"):
+        ctx = None
+        if scheme == "https":
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+
+        # 策略 2a：直接请求 /favicon.ico
         try:
             url = f"{scheme}://127.0.0.1:{port}/favicon.ico"
-            ctx = None
-            if scheme == "https":
-                ctx = ssl.create_default_context()
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
             req = urllib.request.Request(url, method="GET")
-            req.add_header("User-Agent", "nasnav/1.0")
+            req.add_header("User-Agent", "moogo/1.0")
             resp = urllib.request.urlopen(req, timeout=3, context=ctx)
             if resp.status == 200:
                 data = resp.read()
-                if len(data) > 100:  # 太小的可能是空响应
+                if len(data) > 100:
                     dst = _icon_path(port)
                     with open(dst, "wb") as f:
                         f.write(data)
                     return True
         except Exception:
-            continue
+            pass
+
+        # 策略 2b：从首页 HTML 提取 favicon 链接
+        try:
+            url = f"{scheme}://127.0.0.1:{port}/"
+            req = urllib.request.Request(url, method="GET")
+            req.add_header("User-Agent", "moogo/1.0")
+            resp = urllib.request.urlopen(req, timeout=3, context=ctx)
+            if resp.status == 200:
+                html = resp.read(8192).decode("utf-8", errors="ignore")
+                # 匹配 <link rel="icon" href="..."> / <link rel="shortcut icon" ...> / <link rel="apple-touch-icon" ...>
+                for m in re.finditer(r'<link[^>]*rel=["\'](?:icon|shortcut icon|apple-touch-icon)["\'][^>]*href=["\']([^"\']+)["\']', html, re.I):
+                    icon_url = m.group(1)
+                    # 处理相对路径
+                    if icon_url.startswith("//"):
+                        icon_url = f"{scheme}:{icon_url}"
+                    elif icon_url.startswith("/"):
+                        icon_url = f"{scheme}://127.0.0.1:{port}{icon_url}"
+                    elif not icon_url.startswith("http"):
+                        icon_url = f"{scheme}://127.0.0.1:{port}/{icon_url}"
+                    try:
+                        req2 = urllib.request.Request(icon_url, method="GET")
+                        req2.add_header("User-Agent", "moogo/1.0")
+                        resp2 = urllib.request.urlopen(req2, timeout=3, context=ctx)
+                        if resp2.status == 200:
+                            data = resp2.read()
+                            if len(data) > 100:
+                                dst = _icon_path(port)
+                                with open(dst, "wb") as f:
+                                    f.write(data)
+                                return True
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+
+        # 策略 2c：尝试 /favicon.svg
+        try:
+            url = f"{scheme}://127.0.0.1:{port}/favicon.svg"
+            req = urllib.request.Request(url, method="GET")
+            req.add_header("User-Agent", "moogo/1.0")
+            resp = urllib.request.urlopen(req, timeout=3, context=ctx)
+            if resp.status == 200:
+                data = resp.read()
+                if len(data) > 100:
+                    dst = _icon_path(port)
+                    with open(dst, "wb") as f:
+                        f.write(data)
+                    return True
+        except Exception:
+            pass
 
     return False
 
 def fetch_icon(nav_item):
-    """获取单个标签的图标（优先飞牛应用 → favicon）
+    """获取单个标签的图标（多策略）
+
+    用户自定义图标（icon_source == "custom"）不会被覆盖。
+
+    获取优先级：
+      0. 自身端口（moogo）→ 复制本地 logo.png
+      1. 飞牛应用图标 → 多路径搜索 /var/apps/ + /vol1/@appcenter/
+      2. favicon.ico → 直接下载
+      3. HTML <link rel="icon"> → 从首页提取图标 URL 再下载
+      4. favicon.svg → 尝试 SVG 格式
 
     返回 True 如果成功获取/保存了图标
     """
     port = nav_item.get("port")
     if not port:
+        return False
+
+    # 用户自定义图标：跳过自动获取，不覆盖
+    if nav_item.get("icon_source") == "custom":
         return False
 
     # 如果图标已存在且有效，跳过
@@ -233,11 +319,37 @@ def fetch_icon(nav_item):
     source_type = nav_item.get("source_type", "")
     source_detail = nav_item.get("source_detail", "")
 
+    # 方式0：自身端口 — 直接从应用目录复制 logo
+    self_port = int(os.environ.get("NASNAV_PORT", "9800"))
+    if port == self_port:
+        app_dir = os.environ.get("APP_DIR", os.path.dirname(os.path.abspath(__file__)))
+        for candidate in [
+            os.path.join(app_dir, "logo.png"),
+            os.path.join(app_dir, "ui", "images", "icon_256.png"),
+            "/vol1/@appcenter/moogo/logo.png",
+            "/vol1/@appcenter/moogo/ui/images/icon_256.png",
+            "/var/apps/moogo/ICON_256.PNG",
+        ]:
+            if os.path.exists(candidate) and os.path.getsize(candidate) > 0:
+                try:
+                    shutil.copy2(candidate, _icon_path(port))
+                    return True
+                except Exception:
+                    continue
+
     # 方式1：飞牛应用图标
     if _try_fnos_app_icon(port, source_type, source_detail):
         return True
 
-    # 方式2：favicon
+    # 方式1b：source_type 不是 fnos_app，但 source_detail 或 name 可能暗示飞牛应用
+    # 尝试从 source_detail 中提取 appname（兜底匹配）
+    if source_type != "fnos_app":
+        for m in re.finditer(r'(?:飞牛应用|fnos_app)\s*[··]\s*(.+?)$', source_detail or ""):
+            if _try_fnos_app_icon(port, "fnos_app", source_detail):
+                return True
+            break
+
+    # 方式2：favicon（含 /favicon.ico、HTML link、/favicon.svg 三策略）
     if _try_favicon_icon(port):
         return True
 
@@ -311,6 +423,7 @@ def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
         "source_detail": raw.get("detail", ""),
         "http_status": raw.get("http_status", 200),
         "icon": None,
+        "icon_source": "auto",   # auto=自动获取 | custom=用户自定义
         "seq": seq,             # 添加顺序流水号
         "custom_order": seq,     # 自定义位置（初始与 seq 一致）
         "visible": visible,      # 是否显示在 9800 导航页
@@ -360,6 +473,13 @@ def scan_and_merge():
             for item in data["items"]:
                 if item["port"] in raw_by_port:
                     raw = raw_by_port[item["port"]]
+                    # 记录旧的 source_detail，用于判断归属是否变化
+                    old_source_detail = item.get("source_detail", "")
+                    # 更新名称：飞牛应用名称可能因识别逻辑改进而变化
+                    # （例如之前误识别为 python312，修正后应为 octop-native）
+                    new_name = raw.get("name")
+                    if new_name and item.get("source_type") != "manual":
+                        item["name"] = new_name
                     item["title"] = raw.get("title")
                     item["source_type"] = raw.get("owner_type", item.get("source_type", ""))
                     item["source_detail"] = raw.get("detail", item.get("source_detail", ""))
@@ -369,8 +489,23 @@ def scan_and_merge():
                         item["endpoints"] = raw["endpoints"]
                     if raw.get("ports"):
                         item["ports"] = raw["ports"]
+                    # 图标更新逻辑：
+                    # - icon_source == "custom"：用户自定义图标，归属变化时也不动
+                    # - icon_source == "auto"：归属变化时删除旧图标重新获取
+                    is_custom_icon = item.get("icon_source") == "custom"
+                    if old_source_detail and old_source_detail != item["source_detail"]:
+                        if not is_custom_icon:
+                            # 自动图标：归属变了，删除旧图标让下次重新获取
+                            try:
+                                old_icon = _icon_path(item["port"])
+                                if os.path.exists(old_icon):
+                                    os.remove(old_icon)
+                            except Exception:
+                                pass
+                            item["icon"] = _icon_url(item["port"])
+                        # 自定义图标：保留不动
                     # 更新图标 URL（可能之前没有）
-                    if not item.get("icon"):
+                    elif not item.get("icon"):
                         item["icon"] = _icon_url(item["port"])
 
             # 标记离线：不在本次扫描结果里的标签标记为离线
@@ -396,9 +531,10 @@ def scan_and_merge():
                 )
                 icon_thread.start()
 
-            # 同时尝试给没有图标的已有端口补图标
+            # 同时尝试给没有图标的已有端口补图标（跳过用户自定义的）
             missing_icons = [item for item in data["items"]
-                             if not item.get("icon") and item["status"] != "offline"]
+                             if not item.get("icon") and item["status"] != "offline"
+                             and item.get("icon_source") != "custom"]
             if missing_icons:
                 icon_thread2 = threading.Thread(
                     target=fetch_icons_batch,
@@ -581,6 +717,7 @@ def create_item(name, url, port, remark="", visible=True, endpoints=None):
             "source_detail": "手动创建",
             "http_status": 200,
             "icon": None,
+            "icon_source": "auto",   # 手动创建的标签默认 auto，用户可后续上传自定义图标
             "seq": next_seq,
             "custom_order": next_seq,
             "visible": visible,
@@ -591,16 +728,41 @@ def create_item(name, url, port, remark="", visible=True, endpoints=None):
         return True, item["id"]
 
 def delete_item(item_id):
-    """从 JSON 中删除标签（下次扫描到还会重新出现）"""
+    """从 JSON 中删除标签，同时清理对应的图标文件
+
+    删除后下次扫描到该端口会作为新标签重新出现，届时会重新获取图标。
+    """
     with _file_lock:
         data = load_nav_data()
         if not data:
             return False
+        # 找到要删除的标签，提取 port 用于清理图标
+        deleted_item = None
+        for item in data["items"]:
+            if item["id"] == item_id:
+                deleted_item = item
+                break
         before = len(data["items"])
         data["items"] = [i for i in data["items"] if i["id"] != item_id]
         after = len(data["items"])
         if after < before:
             save_nav_data(data)
+            # 清理图标文件：删除主端口及合并端口的图标
+            if deleted_item:
+                ports_to_clean = set()
+                port = deleted_item.get("port")
+                if port:
+                    ports_to_clean.add(port)
+                # 合并场景可能有多个端口
+                for p in deleted_item.get("ports", []):
+                    ports_to_clean.add(p)
+                for p in ports_to_clean:
+                    try:
+                        icon_file = _icon_path(p)
+                        if os.path.exists(icon_file):
+                            os.remove(icon_file)
+                    except Exception:
+                        pass
             return True
         return False
 
@@ -623,6 +785,18 @@ def add_category(name):
 # 图标文件服务
 # ============================================================
 
+# 允许上传的图片格式及对应 MIME
+_ALLOWED_ICON_TYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "gif": "image/gif",
+    "svg": "image/svg+xml",
+}
+_MAX_ICON_SIZE = 512 * 1024  # 512KB
+
+
 def get_icon_path(filename):
     """获取图标文件路径，供 server.py 的路由返回
 
@@ -641,6 +815,118 @@ def get_icon_path(filename):
     if os.path.exists(path):
         return path
     return None
+
+
+def upload_icon(item_id, file_data, filename):
+    """保存用户上传的自定义图标
+
+    参数：
+      item_id: 标签 ID（如 port_8089）
+      file_data: 图片二进制数据（bytes）
+      filename: 原始文件名（用于提取扩展名）
+
+    返回 (ok, error_or_icon_url)
+    """
+    # 校验文件大小
+    if not file_data or len(file_data) > _MAX_ICON_SIZE:
+        return False, "文件为空或超过 512KB 限制"
+
+    # 提取扩展名
+    ext = ""
+    if filename and "." in filename:
+        ext = filename.rsplit(".", 1)[-1].lower()
+    if ext not in _ALLOWED_ICON_TYPES:
+        return False, "不支持的图片格式，仅支持 png/jpg/webp/gif/svg"
+
+    with _file_lock:
+        data = load_nav_data()
+        if not data:
+            return False, "导航数据不存在"
+
+        # 查找标签
+        item = None
+        for it in data["items"]:
+            if it["id"] == item_id:
+                item = it
+                break
+        if not item:
+            return False, "标签不存在"
+
+        port = item.get("port")
+        if not port:
+            return False, "标签没有端口信息"
+
+        # 保存图标文件（统一用 .png 扩展名存储，保持与自动图标一致的路径规则）
+        # svg 也存为 .png 路径，但 MIME 在读取时按实际内容判断
+        icon_file = _icon_path(port)
+        try:
+            with open(icon_file, "wb") as f:
+                f.write(file_data)
+        except Exception as e:
+            return False, f"写入图标失败: {e}"
+
+        # 更新 JSON：标记为自定义图标
+        item["icon_source"] = "custom"
+        item["icon"] = _icon_url(port)
+        save_nav_data(data)
+
+        return True, item["icon"]
+
+
+def reset_icon(item_id):
+    """重置图标为自动获取模式
+
+    删除当前图标文件，将 icon_source 改回 auto，
+    并立即触发一次自动获取（飞牛应用图标 → favicon）。
+
+    返回 (ok, error_or_icon_url)
+    """
+    with _file_lock:
+        data = load_nav_data()
+        if not data:
+            return False, "导航数据不存在"
+
+        item = None
+        for it in data["items"]:
+            if it["id"] == item_id:
+                item = it
+                break
+        if not item:
+            return False, "标签不存在"
+
+        port = item.get("port")
+        if not port:
+            return False, "标签没有端口信息"
+
+        # 删除当前图标文件
+        try:
+            icon_file = _icon_path(port)
+            if os.path.exists(icon_file):
+                os.remove(icon_file)
+        except Exception:
+            pass
+
+        # 标记回 auto
+        item["icon_source"] = "auto"
+        item["icon"] = None
+        save_nav_data(data)
+
+    # 在锁外触发自动获取图标
+    try:
+        fetch_icon(item)
+        # 重新读取更新 icon URL
+        with _file_lock:
+            data = load_nav_data()
+            if data:
+                for it in data["items"]:
+                    if it["id"] == item_id:
+                        it["icon"] = _icon_url(port)
+                        save_nav_data(data)
+                        return True, it.get("icon")
+    except Exception:
+        pass
+
+    return True, None
 
 
 # ============================================================
