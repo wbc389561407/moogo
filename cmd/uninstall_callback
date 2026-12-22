@@ -9,8 +9,8 @@
 #   wizard_remove_data=true
 #     - 删除数据目录、配置目录、用户数据目录
 #
-# 无论是否删除数据，都会删除安装时创建的系统用户 moogo
-# （install_callback 会在重装时重新创建，cmd/main 启动时会重新设置数据目录归属）。
+# 系统用户 moogo / 用户组 moogo 由飞牛按 config/privilege 管理，本脚本不删除（原因见文末）。
+# （install_callback 仅在用户不存在时兜底创建，cmd/main 启动时会重新设置数据目录归属）。
 
 APP_USER="moogo"
 APP_GROUP="moogo"
@@ -65,14 +65,12 @@ else
 fi
 
 # ------------------------------------------------------------
-# 2. 删除安装时创建的系统用户和用户组
+# 2. 系统用户 moogo / 用户组 moogo 不在这里删除
+#
+#    这两个账号由飞牛按 config/privilege 自动创建和管理。实测 fnOS 1.2.1202 在
+#    【升级】过程中也会执行旧版本的卸载脚本：如果这里删掉用户组，应用中心随后
+#    查不到该用户组会直接崩溃（nil pointer），表现为升级后"服务异常"，且停止、
+#    启动、状态检查、卸载全部报错，直到把用户组补回去为止。
+#    卸载后保留一个无登录权限的系统用户没有危害。
 # ------------------------------------------------------------
-if id "$APP_USER" >/dev/null 2>&1; then
-  userdel "$APP_USER" 2>/dev/null || true
-  log_msg "user $APP_USER removed"
-fi
-if getent group "$APP_GROUP" >/dev/null 2>&1; then
-  groupdel "$APP_GROUP" 2>/dev/null || true
-fi
-
 exit 0

@@ -5,23 +5,91 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="/logo.png" type="image/png" />
   <title>牛达 MooGo</title>
+  <script>
+    // 首屏前应用外观设置，避免闪烁
+    (function () {
+      var a = {};
+      try { a = JSON.parse(localStorage.getItem('moogo_appearance') || '{}') || {}; } catch (e) {}
+      window.__ap = a;
+      var t = a.theme || 'neon';
+      if (t === 'auto') t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'neon';
+      document.documentElement.setAttribute('data-theme', t);
+      document.documentElement.setAttribute('data-layout', a.layout || 'list');
+      document.documentElement.setAttribute('data-bg', a.bg || 'theme');
+    })();
+  </script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     :root {
       --bg: #0a0e1a; --bg2: #0f1626; --card: #131b2e; --card-h: #1a2440;
       --text: #e2e8f0; --muted: #64748b; --dim: #475569;
       --border: #1e293b; --border2: #334155;
-      --accent: #00d4ff; --accent-d: #0099cc; --accent-l: rgba(0,212,255,0.1);
-      --green: #22c55e; --green-l: rgba(34,197,94,0.15);
-      --red: #ef4444; --red-l: rgba(239,68,68,0.15);
-      --glow: 0 0 20px rgba(0,212,255,0.15);
+      --accent-rgb: 0,212,255; --accent: rgb(var(--accent-rgb)); --accent-d: #0099cc;
+      --green-rgb: 34,197,94; --green: rgb(var(--green-rgb));
+      --red-rgb: 239,68,68; --red: rgb(var(--red-rgb));
+      --accent-l: rgba(var(--accent-rgb), 0.1);
+      --green-l: rgba(var(--green-rgb), 0.15);
+      --red-l: rgba(var(--red-rgb), 0.15);
+      --glow: 0 0 20px rgba(var(--accent-rgb), 0.15);
+      --bg-grad: radial-gradient(ellipse at top, rgba(var(--accent-rgb), 0.06) 0%, transparent 60%);
+      --bg-overlay: rgba(10,14,26,0.55);
+      --shadow-hover: 0 8px 24px rgba(0,0,0,0.3);
+      --shadow-panel: 0 16px 48px rgba(0,0,0,0.45);
+    }
+    /* ===== 皮肤：浅色简约 ===== */
+    [data-theme="light"] {
+      --bg: #f4f6fa; --bg2: #ffffff; --card: #ffffff; --card-h: #f1f5f9;
+      --text: #1e293b; --muted: #64748b; --dim: #94a3b8;
+      --border: #e2e8f0; --border2: #cbd5e1;
+      --accent-rgb: 37,99,235; --accent-d: #1d4ed8;
+      --green-rgb: 22,163,74; --red-rgb: 220,38,38;
+      --bg-overlay: rgba(255,255,255,0.55);
+      --shadow-hover: 0 8px 24px rgba(15,23,42,0.1);
+      --shadow-panel: 0 16px 48px rgba(15,23,42,0.14);
+    }
+    /* ===== 皮肤：暖色奶油 ===== */
+    [data-theme="cream"] {
+      --bg: #faf5ee; --bg2: #fffaf5; --card: #fffdf9; --card-h: #f7ede0;
+      --text: #3f3a34; --muted: #8a7f73; --dim: #b5a99b;
+      --border: #eadfd3; --border2: #d9c9b8;
+      --accent-rgb: 224,122,63; --accent-d: #c2622d;
+      --green-rgb: 101,163,74; --red-rgb: 220,80,80;
+      --bg-grad: radial-gradient(ellipse at top, rgba(224,122,63,0.10) 0%, transparent 60%);
+      --bg-overlay: rgba(255,250,245,0.55);
+      --shadow-hover: 0 8px 24px rgba(120,90,60,0.12);
+      --shadow-panel: 0 16px 48px rgba(120,90,60,0.16);
+    }
+    /* ===== 皮肤：护眼绿 ===== */
+    [data-theme="green"] {
+      --bg: #0e1c17; --bg2: #12241d; --card: #163026; --card-h: #1c3d31;
+      --text: #d8ead9; --muted: #7a9a85; --dim: #557a62;
+      --border: #1f3b30; --border2: #2d5343;
+      --accent-rgb: 74,222,128; --accent-d: #22c55e;
+      --green-rgb: 74,222,128; --red-rgb: 248,113,113;
+      --bg-overlay: rgba(14,28,23,0.55);
+      --shadow-hover: 0 8px 24px rgba(0,0,0,0.35);
+    }
+    /* ===== 皮肤：纯黑 ===== */
+    [data-theme="oled"] {
+      --bg: #000000; --bg2: #0a0a0a; --card: #111111; --card-h: #1a1a1a;
+      --text: #e5e5e5; --muted: #737373; --dim: #525252;
+      --border: #1f1f1f; --border2: #333333;
+      --accent-rgb: 167,139,250; --accent-d: #8b5cf6;
+      --green-rgb: 74,222,128; --red-rgb: 248,113,113;
+      --bg-grad: radial-gradient(ellipse at top, rgba(167,139,250,0.07) 0%, transparent 60%);
+      --bg-overlay: rgba(0,0,0,0.6);
+      --shadow-hover: 0 8px 24px rgba(0,0,0,0.6);
+    }
+    /* ===== 背景模式 ===== */
+    html { background: var(--bg); background-attachment: fixed; }
+    html[data-bg="theme"] { background-image: var(--bg-grad); }
+    html[data-bg="gradient"] {
+      background-image: linear-gradient(160deg, var(--bg2) 0%, var(--bg) 55%, rgba(var(--accent-rgb), 0.12) 100%);
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-      background: var(--bg);
       color: var(--text);
       min-height: 100vh;
-      background-image: radial-gradient(ellipse at top, rgba(0,212,255,0.04) 0%, transparent 60%);
     }
     /* ===== Header ===== */
     .header {
@@ -33,6 +101,7 @@
       align-items: center;
       position: sticky; top: 0; z-index: 100;
       backdrop-filter: blur(12px);
+      background: color-mix(in srgb, var(--bg2) 75%, transparent);
     }
     .logo {
       width: 36px; height: 36px;
@@ -46,6 +115,15 @@
     .brand-name { font-size: 17px; font-weight: 700; letter-spacing: 0.5px; }
     .brand-sub { font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; }
     .header-right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+    /* 通用图标按钮 */
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: 8px;
+      background: var(--card); border: 1px solid var(--border2);
+      color: var(--muted); cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s;
+    }
+    .icon-btn:hover, .icon-btn.on { color: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-l); }
     /* 扫描指示器 */
     .scan-indicator {
       display: flex; align-items: center; gap: 6px;
@@ -73,25 +151,124 @@
       width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
       border-top: 5px solid var(--muted); pointer-events: none;
     }
-    /* ===== Main ===== */
-    .main { padding: 28px; max-width: 1280px; margin: 0 auto; }
-    /* 搜索栏 */
-    .search-wrap { margin-bottom: 24px; position: relative; }
-    .search-icon {
-      position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
-      color: var(--dim); font-size: 14px;
+    /* ===== 外观面板 ===== */
+    .appearance { position: relative; }
+    .ap-panel {
+      display: none;
+      position: absolute; right: 0; top: 42px; width: 320px;
+      background: var(--bg2); border: 1px solid var(--border2); border-radius: 14px;
+      box-shadow: var(--shadow-panel); padding: 14px 16px 16px;
+      z-index: 200;
     }
-    .search-box {
-      width: 100%; padding: 12px 16px 12px 40px;
+    .ap-panel.open { display: block; animation: panelIn 0.18s ease; }
+    @keyframes panelIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+    .ap-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 14px; font-weight: 700; margin-bottom: 10px;
+    }
+    .ap-reset { font-size: 12px; font-weight: 400; color: var(--muted); cursor: pointer; }
+    .ap-reset:hover { color: var(--accent); }
+    .ap-sec { padding: 10px 0; border-top: 1px solid var(--border); }
+    .ap-label { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+    .ap-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .ap-theme {
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      cursor: pointer; font-size: 11px; color: var(--muted);
+      padding: 6px 4px; border-radius: 10px; border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+    .ap-theme:hover { background: var(--accent-l); }
+    .ap-theme.sel { border-color: var(--accent); color: var(--text); background: var(--accent-l); }
+    .ap-swatch {
+      width: 36px; height: 36px; border-radius: 50%;
+      border: 2px solid var(--border2); position: relative;
+    }
+    .ap-swatch::after {
+      content: ''; position: absolute; right: -2px; bottom: -2px;
+      width: 14px; height: 14px; border-radius: 50%;
+      background: var(--sw-accent); border: 2px solid var(--bg2);
+    }
+    .ap-seg { display: flex; gap: 6px; }
+    .ap-opt {
+      flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px;
+      padding: 8px 4px; border-radius: 10px;
       background: var(--card); border: 1px solid var(--border2);
-      border-radius: 10px; color: var(--text); font-size: 14px; outline: none;
+      color: var(--muted); font-size: 11px; cursor: pointer; transition: all 0.15s;
+    }
+    .ap-opt:hover { border-color: var(--accent); }
+    .ap-opt.sel { color: var(--accent); border-color: var(--accent); background: var(--accent-l); }
+    .ap-opt svg { width: 20px; height: 20px; }
+    .ap-bg-extra { display: none; margin-top: 10px; gap: 8px; flex-direction: column; }
+    .ap-bg-extra.show { display: flex; }
+    .ap-input {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      background: var(--card); border: 1px solid var(--border2);
+      color: var(--text); font-size: 12px; outline: none;
+    }
+    .ap-input:focus { border-color: var(--accent); }
+    .ap-file-row { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+    .ap-file {
+      color: var(--accent); cursor: pointer; padding: 6px 10px;
+      border: 1px dashed var(--border2); border-radius: 8px; transition: all 0.15s;
+    }
+    .ap-file:hover { border-color: var(--accent); background: var(--accent-l); }
+    .ap-file input { display: none; }
+    .ap-clear { color: var(--muted); cursor: pointer; margin-left: auto; }
+    .ap-clear:hover { color: var(--red); }
+    .ap-hint { font-size: 11px; color: var(--dim); margin-top: 6px; }
+    /* ===== Main ===== */
+    .main { padding: 28px; max-width: 1280px; margin: 0 auto; transition: max-width 0.3s; }
+    /* 搜索栏：左侧切换搜索引擎，输入时同时筛选卡片 */
+    .search-wrap { margin-bottom: 24px; position: relative; }
+    .search-box {
+      width: 100%; padding: 14px 96px 14px 104px;
+      background: var(--card); border: 1px solid var(--border2);
+      border-radius: 12px; color: var(--text); font-size: 15px; outline: none;
       transition: all 0.2s;
     }
     .search-box::placeholder { color: var(--dim); }
     .search-box:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-l); }
+    .search-engine {
+      position: absolute; left: 6px; top: 50%; transform: translateY(-50%);
+      display: flex; align-items: center; gap: 6px;
+      padding: 6px 10px 6px 6px; border-radius: 9px;
+      cursor: pointer; user-select: none; transition: background 0.15s;
+    }
+    .search-engine:hover { background: var(--accent-l); }
+    .search-engine svg { color: var(--muted); }
+    .engine-badge {
+      width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 700; color: #fff;
+    }
+    .search-go {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      padding: 7px 16px; border-radius: 8px; border: none;
+      background: var(--accent); color: #fff; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: filter 0.15s;
+    }
+    .search-go:hover { filter: brightness(1.1); }
+    /* 搜索下拉面板 */
+    .search-panel {
+      display: none;
+      position: absolute; left: 0; right: 0; top: calc(100% + 6px);
+      background: var(--bg2); border: 1px solid var(--border2); border-radius: 12px;
+      box-shadow: var(--shadow-panel); padding: 6px; z-index: 150;
+    }
+    .search-panel.open { display: block; animation: panelIn 0.15s ease; }
+    .sp-title { font-size: 11px; color: var(--muted); padding: 8px 10px 4px; }
+    .sp-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 8px;
+      font-size: 13px; color: var(--text); cursor: pointer;
+    }
+    .sp-item:hover, .sp-item.active { background: var(--accent-l); }
+    .sp-item small { color: var(--muted); margin-left: auto; font-size: 11px; }
+    .sp-item .sp-check { margin-left: auto; color: var(--accent); }
+    .sp-q { color: var(--accent); }
     /* 扫描结果提示（仅扫描完成时短暂显示） */
     .scan-toast {
-      background: var(--green-l); border: 1px solid rgba(34,197,94,0.3);
+      background: var(--green-l); border: 1px solid rgba(var(--green-rgb), 0.3);
       color: var(--green); padding: 10px 16px; border-radius: 10px;
       font-size: 13px; margin-bottom: 20px; display: none;
     }
@@ -113,6 +290,15 @@
       position: relative; text-decoration: none; color: inherit;
       overflow: hidden;
     }
+    /* 自定义壁纸时卡片半透明，和背景更融合 */
+    html[data-bg="image"] .nav-card,
+    html[data-bg="image"] .search-box,
+    html[data-bg="image"] .sort-select,
+    html[data-bg="image"] .icon-btn {
+      background: var(--card);
+      background: color-mix(in srgb, var(--card) 78%, transparent);
+      backdrop-filter: blur(10px);
+    }
     .nav-card::before {
       content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
       background: linear-gradient(90deg, transparent, var(--accent), transparent);
@@ -122,7 +308,11 @@
       background: var(--card-h);
       border-color: var(--border2);
       transform: translateY(-3px);
-      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+      box-shadow: var(--shadow-hover);
+    }
+    html[data-bg="image"] .nav-card:hover {
+      background: var(--card-h);
+      background: color-mix(in srgb, var(--card-h) 85%, transparent);
     }
     .nav-card:hover::before { opacity: 1; }
     /* 图标 — 大一点 */
@@ -145,7 +335,6 @@
       margin-top: 2px;
     }
     .nav-remark { font-size: 11px; color: var(--accent); margin-top: 1px; }
-    /* 底部信息行 — 端口+访问次数，小字灰色 */
     .nav-meta {
       font-size: 10px; color: var(--dim);
       margin-top: 4px; display: flex; gap: 10px;
@@ -156,7 +345,7 @@
       position: absolute; top: 10px; right: 10px;
       background: var(--red); color: #fff;
       font-size: 10px; padding: 2px 8px; border-radius: 10px;
-      font-weight: 600; box-shadow: 0 0 8px rgba(239,68,68,0.4);
+      font-weight: 600; box-shadow: 0 0 8px rgba(var(--red-rgb), 0.4);
     }
     .tag-verify {
       position: absolute; top: 10px; right: 10px;
@@ -164,18 +353,41 @@
       font-size: 10px; padding: 2px 8px; border-radius: 10px;
       font-weight: 600; box-shadow: 0 0 8px rgba(245,158,11,0.3);
     }
+    /* ===== 布局：磁贴（方形图标）===== */
+    html[data-layout="tile"] .main { max-width: 1440px; }
+    html[data-layout="tile"] .nav-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    html[data-layout="tile"] .nav-card {
+      flex-direction: column; align-items: center; text-align: center;
+      padding: 24px 12px 16px; gap: 12px;
+    }
+    html[data-layout="tile"] .nav-icon { width: 60px; height: 60px; border-radius: 18px; font-size: 26px; }
+    html[data-layout="tile"] .nav-icon img { border-radius: 18px; }
+    html[data-layout="tile"] .nav-body { width: 100%; }
+    html[data-layout="tile"] .nav-meta { justify-content: center; }
+    /* ===== 布局：紧凑列表 ===== */
+    html[data-layout="compact"] .main { max-width: 860px; }
+    html[data-layout="compact"] .nav-grid { grid-template-columns: 1fr; gap: 8px; }
+    html[data-layout="compact"] .nav-card { padding: 10px 14px; border-radius: 10px; gap: 12px; }
+    html[data-layout="compact"] .nav-icon { width: 38px; height: 38px; border-radius: 10px; font-size: 16px; }
+    html[data-layout="compact"] .nav-icon img { border-radius: 10px; }
+    html[data-layout="compact"] .nav-title { display: none; }
+    html[data-layout="compact"] .nav-body { display: flex; align-items: center; gap: 12px; }
+    html[data-layout="compact"] .nav-name { flex: 1; }
+    html[data-layout="compact"] .nav-remark { margin: 0; font-size: 12px; flex-shrink: 0; }
+    html[data-layout="compact"] .nav-meta { margin: 0; flex-shrink: 0; }
+    html[data-layout="compact"] .tag-new,
+    html[data-layout="compact"] .tag-verify { position: static; order: 3; flex-shrink: 0; }
     /* 探测中 loading 遮罩 */
     .nav-card.probing { pointer-events: none; }
     .nav-card.probing::after {
       content: ''; position: absolute; inset: 0;
-      background: rgba(19,27,46,0.7); border-radius: 14px;
-      display: flex; align-items: center; justify-content: center;
+      background: var(--bg-overlay); border-radius: 14px;
     }
     .nav-card.probing .probe-spinner {
       position: absolute; top: 50%; left: 50%;
       transform: translate(-50%, -50%);
       width: 24px; height: 24px;
-      border: 2.5px solid rgba(0,212,255,0.2);
+      border: 2.5px solid rgba(var(--accent-rgb), 0.2);
       border-top-color: var(--accent);
       border-radius: 50%;
       animation: probe-spin 0.7s linear infinite;
@@ -183,8 +395,20 @@
     }
     @keyframes probe-spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
     /* 拖拽样式（自由排序模式） */
-    .nav-card.draggable { cursor: grab; user-select: none; -webkit-user-select: none; }
+    .nav-card.draggable { cursor: grab; user-select: none; -webkit-user-select: none; padding-right: 34px; }
     .nav-card.draggable:active { cursor: grabbing; }
+    /* 拖拽手柄：触屏只能从手柄起拖（手柄 touch-action:none），卡片其余区域保留页面滚动 */
+    .drag-grip {
+      display: none; position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+      width: 30px; height: 44px; align-items: center; justify-content: center;
+      color: var(--dim); cursor: grab; touch-action: none; border-radius: 8px;
+    }
+    .drag-grip:active { cursor: grabbing; }
+    .nav-card.draggable .drag-grip { display: flex; }
+    html[data-layout="tile"] .nav-card.draggable { padding-right: 12px; }
+    html[data-layout="tile"] .drag-grip { top: 6px; transform: none; height: 32px; }
+    html[data-layout="tile"] .nav-card.draggable .tag-new,
+    html[data-layout="tile"] .nav-card.draggable .tag-verify { right: 34px; }
     /* 拖拽中的卡片：脱离文档流，跟着鼠标走 */
     .nav-card.is-dragging {
       position: fixed !important;
@@ -194,16 +418,16 @@
       transform: rotate(-1.2deg) scale(1.05) !important;
       opacity: 0.95;
       filter: brightness(1.08) saturate(1.05);
-      box-shadow: 0 40px 80px -30px rgba(0,0,0,0.9), 0 0 0 1.5px rgba(0,212,255,0.3), 0 0 40px -8px rgba(0,212,255,0.25);
+      box-shadow: 0 40px 80px -30px rgba(0,0,0,0.9), 0 0 0 1.5px rgba(var(--accent-rgb), 0.3), 0 0 40px -8px rgba(var(--accent-rgb), 0.25);
       transition: none;
       will-change: transform;
     }
     /* ghost 占位符：留在原位置，虚线框 */
     .drop-placeholder {
       border-radius: 14px;
-      border: 1.5px dashed rgba(0,212,255,0.5);
-      background: rgba(0,212,255,0.06);
-      box-shadow: inset 0 0 24px -6px rgba(0,212,255,0.15);
+      border: 1.5px dashed rgba(var(--accent-rgb), 0.5);
+      background: rgba(var(--accent-rgb), 0.06);
+      box-shadow: inset 0 0 24px -6px rgba(var(--accent-rgb), 0.15);
     }
     /* 拖拽时其他卡片变暗 + 平滑移动 */
     body.dragging .nav-card:not(.is-dragging) {
@@ -221,8 +445,50 @@
     /* 空状态 */
     .empty {
       text-align: center; padding: 80px 20px; color: var(--dim);
+      grid-column: 1 / -1;
     }
     .empty-icon { font-size: 48px; margin-bottom: 12px; opacity: 0.2; }
+    /* 首屏卡片入场 */
+    .nav-grid.enter .nav-card { animation: cardIn 0.3s ease both; }
+    @keyframes cardIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    html[data-layout="compact"] .nav-card.draggable { padding-right: 34px; }
+    html[data-layout="compact"] .nav-name { min-width: 0; }
+    /* ===== 手机端 ===== */
+    @media (max-width: 640px) {
+      .header { padding: 0 12px; height: 56px; }
+      .logo { width: 32px; height: 32px; border-radius: 9px; }
+      .brand { margin-left: 10px; }
+      .brand-name { font-size: 15px; }
+      .brand-sub { letter-spacing: 1px; }
+      .header-right { gap: 6px; }
+      .icon-btn { width: 36px; height: 36px; }
+      .scan-indicator span { display: none; }
+      /* iOS：输入控件字号小于 16px 时聚焦会自动放大页面 */
+      .sort-select { font-size: 16px; padding: 5px 26px 5px 10px; }
+      .sort-arrow { right: 8px; }
+      /* 外观面板贴屏幕两侧展开（相对整个顶栏定位），避免从左侧溢出屏幕 */
+      .appearance { position: static; }
+      .ap-panel { position: absolute; left: 12px; right: 12px; top: calc(100% + 6px); width: auto; }
+      .main { padding: 14px 12px 28px; }
+      .search-wrap { margin-bottom: 16px; }
+      .search-box { font-size: 16px; padding: 12px 80px 12px 84px; }
+      .search-engine { left: 4px; padding: 4px 8px 4px 4px; }
+      .engine-badge { width: 24px; height: 24px; font-size: 12px; }
+      .search-go { right: 6px; padding: 8px 14px; }
+      .scan-toast { font-size: 12px; padding: 9px 12px; margin-bottom: 14px; }
+      .nav-grid { grid-template-columns: 1fr; gap: 12px; }
+      .nav-card { padding: 14px; border-radius: 12px; }
+      html[data-layout="tile"] .nav-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+      html[data-layout="tile"] .nav-card { padding: 18px 8px 14px; }
+      html[data-layout="compact"] .nav-meta { display: none; }
+      .empty { padding: 60px 16px; }
+    }
+    /* 触屏设备：去掉悬停残留效果，改用按下的反馈 */
+    @media (hover: none) {
+      .nav-card:hover { transform: none; box-shadow: none; background: var(--card); border-color: var(--border); }
+      html[data-bg="image"] .nav-card:hover { background: var(--card); background: color-mix(in srgb, var(--card) 78%, transparent); }
+      .nav-card:active { opacity: 0.8; }
+    }
   </style>
 </head>
 <body>
@@ -233,6 +499,34 @@
       <div class="brand-sub">MooGo</div>
     </div>
     <div class="header-right">
+      <div class="appearance">
+        <button class="icon-btn" id="ap-btn" title="外观" onclick="toggleAp()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a10 10 0 1 1 10-10c0 2-1.5 3-3 3h-2a2 2 0 0 0-2 2v1.5c0 1.5-1 2.5-3 2.5z"/><circle cx="7.5" cy="11.5" r="1" fill="currentColor"/><circle cx="10.5" cy="7.5" r="1" fill="currentColor"/><circle cx="15" cy="7.5" r="1" fill="currentColor"/><circle cx="17.5" cy="11.5" r="1" fill="currentColor"/></svg>
+        </button>
+        <div class="ap-panel" id="ap-panel">
+          <div class="ap-head">外观 <a class="ap-reset" onclick="resetAp()">恢复默认</a></div>
+          <div class="ap-sec">
+            <div class="ap-label">皮肤</div>
+            <div class="ap-themes" id="ap-themes"></div>
+          </div>
+          <div class="ap-sec">
+            <div class="ap-label">布局</div>
+            <div class="ap-seg" id="ap-layouts"></div>
+          </div>
+          <div class="ap-sec">
+            <div class="ap-label">背景</div>
+            <div class="ap-seg" id="ap-bgmodes"></div>
+            <div class="ap-bg-extra" id="ap-bg-extra">
+              <input class="ap-input" id="ap-bg-url" placeholder="粘贴图片地址，回车应用">
+              <div class="ap-file-row">
+                <label class="ap-file">上传图片<input type="file" accept="image/*" id="ap-bg-file"></label>
+                <a class="ap-clear" id="ap-bg-clear" onclick="clearBgImage()" style="display:none">清除图片</a>
+              </div>
+              <div class="ap-hint">图片仅保存在本浏览器，建议小于 2MB</div>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="scan-indicator">
         <div class="scan-dot idle" id="scan-dot"></div>
         <span id="scan-text">就绪</span>
@@ -249,9 +543,15 @@
     </div>
   </div>
   <div class="main">
-    <div class="search-wrap">
-      <span class="search-icon">&#128269;</span>
-      <input class="search-box" placeholder="搜索服务..." oninput="renderNav()" id="search">
+    <div class="search-wrap" id="search-wrap">
+      <div class="search-engine" id="engine-btn" onclick="toggleEngineMenu(event)" title="切换搜索引擎">
+        <span class="engine-badge" id="engine-badge">百</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      </div>
+      <input class="search-box" id="search" placeholder="输入内容搜网页，同时筛选下方服务…" autocomplete="off"
+             oninput="onSearchInput()" onkeydown="onSearchKey(event)" onfocus="onSearchFocus()">
+      <button class="search-go" onclick="doSearch()">搜索</button>
+      <div class="search-panel" id="search-panel"></div>
     </div>
     <div class="scan-toast" id="scan-toast"></div>
     <div class="drag-hint" id="drag-hint">拖拽卡片可调整位置，释放后自动保存</div>
@@ -263,6 +563,8 @@
     var pollTimer = null;
 
     async function init() {
+      initAppearance();
+      initSearch();
       await loadConfig();
     }
 
@@ -273,7 +575,7 @@
         navData = j.data;
         currentSort = navData.sort_strategy || 'port';
         document.getElementById('sort-select').value = currentSort;
-        renderNav();
+        renderNav(true);
       } catch(e) {
         document.getElementById('nav-grid').innerHTML = '<div class="empty"><div class="empty-icon">&#9888;</div>加载失败</div>';
       }
@@ -327,7 +629,7 @@
       renderNav();
     }
 
-    function renderNav() {
+    function renderNav(animate) {
       if (!navData) return;
       var items = (navData.items || []).filter(function(i) { return i.visible !== false; });
       var q = (document.getElementById('search').value || '').toLowerCase();
@@ -344,8 +646,9 @@
       var isDraggable = (currentSort === 'custom' && !q);
       document.getElementById('drag-hint').classList.toggle('show', isDraggable);
 
+      var grid = document.getElementById('nav-grid');
       if (!items.length) {
-        document.getElementById('nav-grid').innerHTML = '<div class="empty"><div class="empty-icon">&#128268;</div>暂无服务</div>';
+        grid.innerHTML = '<div class="empty"><div class="empty-icon">&#128268;</div>' + (q ? '没有匹配的服务' : '暂无服务') + '</div>';
         return;
       }
       var colors = ['#00d4ff','#22c55e','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#ec4899','#84cc16'];
@@ -368,44 +671,46 @@
         var portsList = item.ports && item.ports.length > 1
           ? item.ports.map(function(p) { return ':' + p; }).join(' / ')
           : ':' + item.port;
-        // 拖拽模式下仍用 <a>（href 作无 JS 兜底），点击同样走 smartNavigate 探测最快地址
+        var inner =
+          (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
+          statusBadge +
+          iconHtml +
+          '<div class="nav-body">' +
+            '<div class="nav-name">' + esc(item.name) + '</div>' +
+            (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
+            (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
+            '<div class="nav-meta"><span>' + portsList + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
+          '</div>' + (isDraggable ? GRIP_HTML : '');
+        // 拖拽模式下用 <a>（href 作无 JS 兜底），点击同样走 smartNavigate 探测最快地址
         if (isDraggable) {
-          return '<a class="nav-card draggable" data-id="' + item.id + '" href="' + (item.url || '#') + '" target="_blank" rel="noopener" onclick="return onCardClick(\'' + item.id + '\')"' + dragAttr + '>' +
-            (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
-            statusBadge +
-            iconHtml +
-            '<div class="nav-body">' +
-              '<div class="nav-name">' + esc(item.name) + '</div>' +
-              (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
-              (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
-              '<div class="nav-meta"><span>' + portsList + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
-            '</div>' +
-          '</a>';
-        } else {
-          return '<div class="nav-card" data-id="' + item.id + '" onclick="smartNavigate(\'' + item.id + '\')">' +
-            (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
-            statusBadge +
-            iconHtml +
-            '<div class="nav-body">' +
-              '<div class="nav-name">' + esc(item.name) + '</div>' +
-              (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
-              (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
-              '<div class="nav-meta"><span>' + portsList + '</span><span>' + (item.click_count || 0) + ' 次访问</span></div>' +
-            '</div>' +
-          '</div>';
+          return '<a class="nav-card draggable" data-id="' + item.id + '" href="' + (item.url || '#') + '" target="_blank" rel="noopener" onclick="return onCardClick(\'' + item.id + '\')"' + dragAttr + '>' + inner + '</a>';
         }
+        return '<div class="nav-card" data-id="' + item.id + '" onclick="smartNavigate(\'' + item.id + '\')">' + inner + '</div>';
       }).join('');
-      document.getElementById('nav-grid').innerHTML = html;
+      grid.innerHTML = html;
+      // 首屏卡片入场动画（只在首次加载时播放）
+      if (animate === true) {
+        grid.classList.remove('enter');
+        void grid.offsetWidth;
+        grid.classList.add('enter');
+        setTimeout(function() { grid.classList.remove('enter'); }, 500);
+      }
     }
 
     // ===== 拖拽处理（Pointer Events，放下后按 DOM 顺序重新编号）=====
     var drag = null;
+    // 触屏无法在整张卡片上拖拽（会和页面滚动冲突），只在手柄上起拖
+    var IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    var GRIP_HTML = '<div class="drag-grip" title="拖动排序" onclick="event.stopPropagation();return false">' +
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/><circle cx="15" cy="18" r="2"/></svg></div>';
+    if (IS_TOUCH) document.getElementById('drag-hint').textContent = '按住卡片右侧的手柄拖动可调整位置，松开后自动保存';
 
     function onPointerDown(e, id) {
       if (currentSort !== 'custom') return;
       if (e.button !== 0 && e.pointerType !== 'touch') return;
       var card = e.target.closest('.nav-card');
       if (!card) return;
+      if (e.pointerType === 'touch' && !e.target.closest('.drag-grip')) return;
 
       card.draggable = false; // <a> 默认可拖，禁掉
 
@@ -693,6 +998,313 @@
     function esc(s) {
       if (!s) return '';
       return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // ===== 外观设置：皮肤 / 布局 / 背景，保存在浏览器本地 =====
+    var ap = window.__ap || {};
+    var AP_KEY = 'moogo_appearance';
+    var AP_DEFAULT = { theme: 'neon', layout: 'list', bg: 'theme', bgImage: '' };
+
+    var THEMES = [
+      { id: 'neon',  name: '暗夜霓虹', bg: '#0a0e1a', accent: '#00d4ff' },
+      { id: 'light', name: '浅色简约', bg: '#f4f6fa', accent: '#2563eb' },
+      { id: 'cream', name: '暖色奶油', bg: '#faf5ee', accent: '#e07a3f' },
+      { id: 'green', name: '护眼绿',   bg: '#0e1c17', accent: '#4ade80' },
+      { id: 'oled',  name: '纯黑',     bg: '#000000', accent: '#a78bfa' },
+      { id: 'auto',  name: '跟随系统', bg: 'linear-gradient(90deg,#0a0e1a 50%,#f4f6fa 50%)', accent: '#00d4ff' }
+    ];
+    var LAYOUTS = [
+      { id: 'list', name: '横条', icon: '<rect x="3" y="4" width="5" height="5" rx="1"/><rect x="3" y="15" width="5" height="5" rx="1"/><line x1="11" y1="6.5" x2="21" y2="6.5"/><line x1="11" y1="17.5" x2="21" y2="17.5"/>' },
+      { id: 'tile', name: '磁贴', icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
+      { id: 'compact', name: '紧凑', icon: '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>' }
+    ];
+    var BG_MODES = [
+      { id: 'theme', name: '默认' },
+      { id: 'solid', name: '纯色' },
+      { id: 'gradient', name: '渐变' },
+      { id: 'image', name: '图片' }
+    ];
+
+    function initAppearance() {
+      ['theme', 'layout', 'bg'].forEach(function(k) { if (!ap[k]) ap[k] = AP_DEFAULT[k]; });
+      if (!ap.bgImage) ap.bgImage = '';
+
+      applyTheme();
+      applyBg();
+      renderApPanel();
+
+      // 点击面板外关闭
+      document.addEventListener('click', function(e) {
+        if (!e.target.closest('.appearance')) closeAp();
+      });
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') closeAp();
+      });
+
+      // 跟随系统：深浅色变化时自动切换
+      var mq = window.matchMedia('(prefers-color-scheme: light)');
+      var onChange = function() { if (ap.theme === 'auto') applyTheme(); };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+
+      // 背景图片：地址回车
+      document.getElementById('ap-bg-url').addEventListener('keydown', function(e) {
+        if (e.key !== 'Enter') return;
+        var url = (this.value || '').trim();
+        if (!url) return;
+        ap.bg = 'image';
+        ap.bgImage = url;
+        saveAp();
+        applyBg();
+        renderApPanel();
+      });
+
+      // 背景图片：本地上传（转 dataURL 存浏览器）
+      document.getElementById('ap-bg-file').addEventListener('change', function() {
+        var f = this.files && this.files[0];
+        this.value = '';
+        if (!f) return;
+        if (f.size > 2 * 1024 * 1024) { alert('图片请小于 2MB'); return; }
+        var reader = new FileReader();
+        reader.onload = function() {
+          ap.bg = 'image';
+          ap.bgImage = reader.result;
+          saveAp();
+          applyBg();
+          renderApPanel();
+        };
+        reader.readAsDataURL(f);
+      });
+    }
+
+    function saveAp() {
+      try {
+        localStorage.setItem(AP_KEY, JSON.stringify(ap));
+      } catch (e) {
+        alert('保存失败：图片过大，浏览器存储空间不足');
+      }
+    }
+
+    function applyTheme() {
+      var t = ap.theme || 'neon';
+      if (t === 'auto') t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'neon';
+      document.documentElement.setAttribute('data-theme', t);
+    }
+
+    function applyBg() {
+      var root = document.documentElement;
+      var hasImg = (ap.bg === 'image' && !!ap.bgImage);
+      root.setAttribute('data-bg', hasImg ? 'image' : (ap.bg === 'image' ? 'theme' : ap.bg));
+      if (hasImg) {
+        var url = String(ap.bgImage).replace(/"/g, '%22');
+        root.style.backgroundImage = 'linear-gradient(var(--bg-overlay), var(--bg-overlay)), url("' + url + '")';
+        root.style.backgroundSize = 'cover';
+        root.style.backgroundPosition = 'center';
+      } else {
+        root.style.backgroundImage = '';
+        root.style.backgroundSize = '';
+        root.style.backgroundPosition = '';
+      }
+    }
+
+    function renderApPanel() {
+      // 皮肤
+      document.getElementById('ap-themes').innerHTML = THEMES.map(function(t) {
+        return '<div class="ap-theme' + (ap.theme === t.id ? ' sel' : '') + '" onclick="setTheme(\'' + t.id + '\')">' +
+          '<div class="ap-swatch" style="background:' + t.bg + ';--sw-accent:' + t.accent + '"></div>' +
+          '<span>' + t.name + '</span></div>';
+      }).join('');
+      // 布局
+      document.getElementById('ap-layouts').innerHTML = LAYOUTS.map(function(l) {
+        return '<div class="ap-opt' + (ap.layout === l.id ? ' sel' : '') + '" onclick="setLayout(\'' + l.id + '\')">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + l.icon + '</svg>' +
+          '<span>' + l.name + '</span></div>';
+      }).join('');
+      // 背景
+      document.getElementById('ap-bgmodes').innerHTML = BG_MODES.map(function(m) {
+        return '<div class="ap-opt' + (ap.bg === m.id ? ' sel' : '') + '" onclick="setBgMode(\'' + m.id + '\')">' +
+          '<span>' + m.name + '</span></div>';
+      }).join('');
+      document.getElementById('ap-bg-extra').classList.toggle('show', ap.bg === 'image');
+      document.getElementById('ap-bg-clear').style.display = ap.bgImage ? '' : 'none';
+    }
+
+    function setTheme(id) { ap.theme = id; saveAp(); applyTheme(); renderApPanel(); }
+    function setLayout(id) { ap.layout = id; saveAp(); document.documentElement.setAttribute('data-layout', id); renderApPanel(); }
+    function setBgMode(id) { ap.bg = id; saveAp(); applyBg(); renderApPanel(); }
+
+    function clearBgImage() {
+      ap.bgImage = '';
+      if (ap.bg === 'image') ap.bg = 'theme';
+      document.getElementById('ap-bg-url').value = '';
+      saveAp();
+      applyBg();
+      renderApPanel();
+    }
+
+    function resetAp() {
+      ap.theme = AP_DEFAULT.theme;
+      ap.layout = AP_DEFAULT.layout;
+      ap.bg = AP_DEFAULT.bg;
+      ap.bgImage = AP_DEFAULT.bgImage;
+      document.getElementById('ap-bg-url').value = '';
+      saveAp();
+      applyTheme();
+      document.documentElement.setAttribute('data-layout', ap.layout);
+      applyBg();
+      renderApPanel();
+    }
+
+    function toggleAp() {
+      document.getElementById('ap-panel').classList.toggle('open');
+      document.getElementById('ap-btn').classList.toggle('on');
+    }
+    function closeAp() {
+      document.getElementById('ap-panel').classList.remove('open');
+      document.getElementById('ap-btn').classList.remove('on');
+    }
+
+    // ===== 搜索：输入内容既筛卡片，也能用选定的引擎搜网页 =====
+    var ENGINE_KEY = 'moogo_search_engine';
+    var ENGINES = [
+      { id: 'baidu',  name: '百度',     badge: '百', color: '#2932E1', url: 'https://www.baidu.com/s?wd={q}' },
+      { id: 'google', name: 'Google',   badge: 'G', color: '#4285F4', url: 'https://www.google.com/search?q={q}' },
+      { id: 'bing',   name: 'Bing',     badge: 'b', color: '#00809D', url: 'https://www.bing.com/search?q={q}' },
+      { id: 'ddg',    name: 'DuckDuckGo', badge: 'D', color: '#DE5833', url: 'https://duckduckgo.com/?q={q}' },
+      { id: 'sogou',  name: '搜狗',     badge: 'S', color: '#FF6A00', url: 'https://www.sogou.com/web?query={q}' },
+      { id: 'so360',  name: '360 搜索', badge: '3', color: '#00A0E9', url: 'https://www.so.com/s?q={q}' }
+    ];
+    var currentEngine = 'baidu';
+    var spIndex = -1;          // 下拉面板中键盘选中的行
+    var spRows = [];           // 当前面板里的行：[{type:'engine', id}]
+    var engineMenuOpen = false; // 空输入时点左侧按钮展开的引擎列表
+
+    function initSearch() {
+      try { currentEngine = localStorage.getItem(ENGINE_KEY) || 'baidu'; } catch (e) {}
+      if (!ENGINES.some(function(e) { return e.id === currentEngine; })) currentEngine = 'baidu';
+      renderEngineBadge();
+      // 点击搜索框以外关闭下拉
+      document.addEventListener('click', function(e) {
+        if (!e.target.closest('.search-wrap')) closeSearchPanel();
+      });
+      // 按 / 快速聚焦搜索框
+      document.addEventListener('keydown', function(e) {
+        var t = e.target;
+        if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
+          e.preventDefault();
+          document.getElementById('search').focus();
+        }
+      });
+    }
+
+    function getEngine(id) {
+      return ENGINES.find(function(e) { return e.id === (id || currentEngine); }) || ENGINES[0];
+    }
+
+    function renderEngineBadge() {
+      var e = getEngine();
+      var b = document.getElementById('engine-badge');
+      b.textContent = e.badge;
+      b.style.background = e.color;
+      document.getElementById('engine-btn').title = '当前搜索引擎：' + e.name + '（点击切换）';
+    }
+
+    function buildUrl(engine, q) {
+      return engine.url.replace('{q}', encodeURIComponent(q));
+    }
+
+    function openSearchWeb(engineId) {
+      var q = (document.getElementById('search').value || '').trim();
+      if (!q) { document.getElementById('search').focus(); return; }
+      window.open(buildUrl(getEngine(engineId), q), '_blank');
+      closeSearchPanel();
+    }
+
+    // 回车 / 搜索按钮：用当前引擎搜索
+    function doSearch() {
+      openSearchWeb(spIndex >= 0 && spRows[spIndex] ? spRows[spIndex].id : currentEngine);
+    }
+
+    function toggleEngineMenu(ev) {
+      ev.stopPropagation();
+      var panel = document.getElementById('search-panel');
+      var wasOpen = panel.classList.contains('open') && engineMenuOpen;
+      closeSearchPanel();
+      if (wasOpen) return;
+      // 输入框有内容时，点击左侧按钮：按当前引擎直接搜索
+      if ((document.getElementById('search').value || '').trim()) { doSearch(); return; }
+      engineMenuOpen = true;
+      panel.innerHTML = '<div class="sp-title">选择默认搜索引擎</div>' + ENGINES.map(function(e) {
+        return '<div class="sp-item" onclick="chooseEngine(\'' + e.id + '\')">' +
+          '<span class="engine-badge" style="background:' + e.color + '">' + e.badge + '</span>' +
+          '<span>' + e.name + '</span>' +
+          (e.id === currentEngine ? '<span class="sp-check">✓</span>' : '') +
+          '</div>';
+      }).join('');
+      panel.classList.add('open');
+    }
+
+    function chooseEngine(id) {
+      currentEngine = id;
+      try { localStorage.setItem(ENGINE_KEY, id); } catch (e) {}
+      renderEngineBadge();
+      closeSearchPanel();
+      document.getElementById('search').focus();
+    }
+
+    function onSearchInput() {
+      engineMenuOpen = false;
+      spIndex = -1;
+      renderNav();
+      renderSearchPanel();
+    }
+
+    function onSearchFocus() {
+      if ((document.getElementById('search').value || '').trim()) renderSearchPanel();
+    }
+
+    function renderSearchPanel() {
+      var q = (document.getElementById('search').value || '').trim();
+      var panel = document.getElementById('search-panel');
+      if (!q) { panel.classList.remove('open'); spRows = []; return; }
+      // 当前引擎排第一，其余按顺序补到 3 个
+      var list = [getEngine()].concat(ENGINES.filter(function(e) { return e.id !== currentEngine; })).slice(0, 3);
+      spRows = list.map(function(e) { return { type: 'engine', id: e.id }; });
+      var eq = esc(q);
+      panel.innerHTML = '<div class="sp-title">回车直接搜索 · 也可选择其他引擎</div>' + list.map(function(e, i) {
+        return '<div class="sp-item" data-i="' + i + '" onclick="openSearchWeb(\'' + e.id + '\')">' +
+          '<span class="engine-badge" style="background:' + e.color + '">' + e.badge + '</span>' +
+          '<span>用 ' + e.name + ' 搜索 <span class="sp-q">“' + eq + '”</span></span>' +
+          (i === 0 ? '<small>回车</small>' : '') +
+          '</div>';
+      }).join('');
+      panel.classList.add('open');
+      highlightRow();
+    }
+
+    function highlightRow() {
+      var rows = document.querySelectorAll('#search-panel .sp-item');
+      rows.forEach(function(r, i) { r.classList.toggle('active', i === spIndex); });
+    }
+
+    function onSearchKey(e) {
+      var panel = document.getElementById('search-panel');
+      if (e.key === 'Escape') { closeSearchPanel(); return; }
+      if (!panel.classList.contains('open') || engineMenuOpen) {
+        if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
+        return;
+      }
+      var n = spRows.length;
+      if (e.key === 'ArrowDown') { e.preventDefault(); spIndex = (spIndex + 1) % n; highlightRow(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); spIndex = (spIndex - 1 + n) % n; highlightRow(); }
+      else if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
+    }
+
+    function closeSearchPanel() {
+      document.getElementById('search-panel').classList.remove('open');
+      engineMenuOpen = false;
+      spIndex = -1;
+      spRows = [];
     }
 
     init();

@@ -1,5 +1,5 @@
 appname="moogo"
-version="1.3.3"
+version="1.3.10"
 display_name="牛达 MooGo"
 desc="飞牛一键导航 — 自动检测端口与应用，生成Web导航页，局域网直达所有服务"
 maintainer="哈尔冰"
@@ -10,3 +10,4 @@ desktop_uidir=ui
 desktop_applaunchname=moogo.Application
 os_min_version=1.1.3100
 ctl_stop=true
+changelog="v1.3.10<br /><br />【重要】从 v1.2.3 及更早版本升级，请先在应用中心卸载（选择保留数据）后再全新安装，否则升级后应用会提示服务异常。<br /><br />· 导航页适配手机端：顶栏、搜索框、外观面板在手机上显示更合理，卡片改为单列<br />· 导航页自由排序：手机上按住卡片右侧的手柄即可拖动调整位置<br />· 管理页适配手机端：顶栏、统计卡片、筛选栏、表格和弹窗均针对小屏幕优化"

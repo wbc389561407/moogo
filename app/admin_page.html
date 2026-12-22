@@ -288,7 +288,7 @@
     .ver-arrow { color: var(--light); font-size: 18px; }
     .release-notes { background: var(--border-light); border-radius: var(--r-sm); padding: 12px 14px; max-height: 150px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; line-height: 1.6; }
 
-    /* ===== 响应式 ===== */
+    /* ===== 响应式：平板 ===== */
     @media (max-width: 960px) {
       .sidebar { position: sticky; top: 0; width: 100%; height: auto; flex-direction: row; align-items: center; }
       .brand { border-bottom: none; padding: 12px 16px; }
@@ -301,6 +301,66 @@
       .hero-version { padding: 6px; }
       .content { margin-left: 0; padding: 20px 16px 80px; }
       .form-grid { grid-template-columns: 1fr; }
+    }
+    /* ===== 响应式：手机 ===== */
+    @media (max-width: 640px) {
+      /* 顶栏改为两行：第一行 品牌 + 打开导航页 + 版本，第二行三个标签平分并显示文字 */
+      .sidebar { flex-wrap: wrap; }
+      .brand { order: 1; flex: 1; min-width: 0; padding: 10px 10px 10px 14px; gap: 10px; }
+      .brand-logo { width: 32px; height: 32px; border-radius: 9px; padding: 2px; }
+      .brand-name { font-size: 14px; }
+      .side-footer { order: 2; padding: 8px 12px 8px 0; gap: 4px; }
+      .side-link { padding: 7px 10px; }
+      .hero-version { font-size: 11px; padding: 4px 6px; gap: 5px; }
+      .side-nav { order: 3; flex: 0 0 100%; padding: 0 8px 8px; gap: 6px; }
+      .tab { flex: 1; justify-content: center; padding: 9px 6px; font-size: 13px; gap: 8px; }
+      .tab span:not(.tab-badge) { display: inline; }
+      .tab-badge { margin-left: 2px; padding: 3px 7px; }
+
+      .content { padding: 16px 12px 90px; }
+      .page-head { gap: 10px; margin-bottom: 14px; }
+      .page-title { font-size: 19px; }
+      .page-actions { width: 100%; }
+      .page-actions .btn { flex: 1; justify-content: center; padding: 10px 12px; }
+
+      /* 统计卡：两列 */
+      .stats { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .stat-card { padding: 12px; gap: 10px; }
+      .stat-icon { width: 36px; height: 36px; }
+      .stat-num { font-size: 19px; }
+
+      /* 工具栏：搜索框独占一行，筛选项横向滑动 */
+      .toolbar { gap: 10px; }
+      .search-wrap { flex: 1 1 100%; min-width: 0; }
+      .filter-group { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .filter-btn { white-space: nowrap; flex-shrink: 0; }
+      /* iOS：输入控件字号小于 16px 时聚焦会自动放大页面 */
+      .search-box, .field input, .field textarea { font-size: 16px; }
+
+      /* 表格：手机隐藏次要列，其余部分可横向滑动 */
+      .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .port-table th, .port-table td { padding: 9px 10px; }
+      /* 导航标签表：隐藏「点击」「来源」 */
+      #nav-visible-wrap th:nth-child(6), #nav-visible-wrap td:nth-child(6),
+      #nav-visible-wrap th:nth-child(7), #nav-visible-wrap td:nth-child(7),
+      #nav-hidden-wrap th:nth-child(6), #nav-hidden-wrap td:nth-child(6),
+      #nav-hidden-wrap th:nth-child(7), #nav-hidden-wrap td:nth-child(7),
+      /* 端口表：隐藏「地址」「PID」 */
+      #port-table th:nth-child(2), #port-table td:nth-child(2),
+      #port-table th:nth-child(5), #port-table td:nth-child(5) { display: none; }
+      .nav-group-title { flex-wrap: wrap; }
+      .nav-group-title small { display: none; }
+
+      /* 批量操作条：贴屏幕两侧，可换行 */
+      .batch-bar { left: 12px; right: 12px; bottom: 16px; transform: translateY(100px); flex-wrap: wrap; justify-content: center; padding: 10px 12px; }
+      .batch-bar.show { transform: none; }
+
+      /* 弹窗与提示 */
+      .modal-overlay { padding: 12px; }
+      .modal-head, .modal-body { padding-left: 16px; padding-right: 16px; }
+      .modal-foot { padding: 12px 16px; }
+      .toast-wrap { left: 16px; right: 16px; top: 12px; }
+      .toast { max-width: none; }
     }
   </style>
 </head>

@@ -1,5 +1,18 @@
 # moogo 项目长期记忆
 
+## 严重 Bug：升级后"服务异常"——卸载脚本删用户组导致应用中心崩溃（v1.2.3 ~ v1.3.5）
+
+**现象**：在应用中心界面覆盖安装（升级）后提示服务异常；应用被停掉、新文件没装上、不重启。此后停止/启动/状态检查/卸载全部报错（`code 10000`、nil pointer），应用中心却显示 running。
+
+**根因**：fnOS 1.2.1202 的升级流程会执行**旧版本**的 `uninstall_callback`（证据：升级窗口内 `/var/log/apps/moogo.log` 被写入）。旧脚本里的 `groupdel moogo` 把 `config/privilege` 声明的用户组删掉，应用中心随后按 groupname 查组 → `appenvs.New` / `InstallFileToDisk` 空指针崩溃。
+
+**修复（1.3.6 起）**：`cmd/uninstall_callback` 不再 `userdel` / `groupdel`。应用用户和用户组由飞牛按 privilege 管理，脚本里一律不要增删。
+
+**注意事项**：
+- 已安装 1.3.5 及更早版本的机器，**不能直接覆盖升级**（旧脚本仍会执行）→ 必须先在界面卸载，再全新安装 1.3.6+；从 1.3.6 起覆盖升级才安全。
+- 修复后若仍需恢复：`groupadd -g <原gid> moogo && usermod -aG moogo moogo` 后应用中心操作即恢复（实测有效）。
+- `appcenter-cli install-fpk` 对已安装应用只提示 "is installed"，**不会升级**；`appcenter-cli uninstall` 一律被拒（要求从界面卸载）。覆盖升级和卸载只能在界面操作，命令行只适合全新安装。
+
 ## 已知 Bug：fnOS v1.2.1102 appcenter wizard/uninstall 空数组导致安装失败
 
 **现象**：FPK 安装报错 `code 10111: runtime error: invalid memory address or nil pointer dereference, Data:(*vo.WizardData)(nil)`
@@ -17,6 +30,10 @@
 
 **规避方案**：`wizard/uninstall` 必须包含至少一个向导步骤，不能写 `[]`。如果不需要卸载向导，可以放一个纯 tips 展示步骤。
 
+## 开发规范（用户指定）
+- 飞牛官方开发规范：https://developer.fnnas.com/llms.txt 与 https://developer.fnnas.com/llms-full.txt
+- 改 manifest / config / wizard / cmd 脚本 / ui/config，或排查 appcenter 安装、升级、卸载异常时，先对照这两份规范。
+
 ## 开发环境
 
 ### 测试机 A — 192.168.6.92（旧版 fnOS）
@@ -29,7 +46,7 @@
 ### 测试机 B — 192.168.5.186（新版 fnOS）
 - SSH：端口 22，账号 fnos，密码 fnos
 - 系统：fnOS v1.2.1202（Debian 12 bookworm），Python 3.11.2（系统 Python 里还留有旧版 moogo 装的 Flask 3.1.3，1.3.0 起不再使用）
-- 当前已安装 moogo 1.3.0（2026-12-22 全新安装，端口 9800，无安全入口）
+- 最新已打包版本为 1.3.9（2026-12-22，含导航页换肤与搜索引擎搜索框），尚未安装到测试机
 - fnos 用户无 sudo 权限，但可用 `echo fnos | sudo -S <cmd>` 执行 sudo
 - paramiko 执行 sudo 时把密码和脚本一起写入标准输入（`sudo -S -p '' bash -s`），不要用 `bash -c '...'` 包裹含引号的命令
 - 远程 `pkill -f` 要写成 `[s]canner_worker.py` 这种形式，否则会匹配到自己的命令行把会话杀掉
