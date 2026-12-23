@@ -31,7 +31,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.10"
+APP_VERSION = "1.3.11"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -485,6 +485,15 @@ def gw_logo(req):
     logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo.png")
     if os.path.exists(logo_path):
         return _send_file(logo_path, "image/png")
+    return Response("Not found", 404)
+
+
+@app.route(GW + "/trimapp.js")
+def gw_trimapp(req):
+    """飞牛前端 JS SDK（@trimjs/web-app，随包内置）— 手机 App 内用系统浏览器打开导航页"""
+    sdk_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trimapp.js")
+    if os.path.exists(sdk_path):
+        return _send_file(sdk_path, "text/javascript; charset=utf-8")
     return Response("Not found", 404)
 
 

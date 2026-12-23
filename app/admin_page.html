@@ -1009,12 +1009,14 @@
     }
 
     // 动态获取导航页地址
+    var navUrl = '';
     async function loadNavUrl() {
       try {
         var resp = await fetch(API_BASE + '/api/health', {credentials: 'same-origin'});
         var json = await resp.json();
         if (json.nav_url) {
-          document.getElementById('nav-link').href = json.nav_url;
+          navUrl = json.nav_url;
+          document.getElementById('nav-link').href = navUrl;
         }
         if (json.version) {
           document.getElementById('ver-current').textContent = json.version;
@@ -1023,6 +1025,67 @@
         console.error('loadNavUrl:', e);
       }
     }
+
+    // ===== 打开导航页 =====
+    // 手机飞牛 App 里管理页运行在内嵌 WebView 中，target="_blank" 不会被响应；
+    // 这里优先使用飞牛前端 JS SDK（随包内置的 trimapp.js）调用原生能力，用系统浏览器打开。
+    var trimSdkPromise = null;
+    function loadTrimSdk() {
+      if (trimSdkPromise !== null) return trimSdkPromise;
+      trimSdkPromise = new Promise(function(resolve) {
+        var dynamicImport;
+        try {
+          // 用 new Function 隔离，旧浏览器不支持 import() 时只在这里报错，不影响整页脚本
+          dynamicImport = new Function('u', 'return import(u)');
+        } catch (e) {
+          return resolve(null);
+        }
+        dynamicImport(API_BASE + '/trimapp.js').then(function(mod) {
+          var TrimApp = mod && (mod.TrimApp || mod.default);
+          if (typeof TrimApp !== 'function') return resolve(null);
+          try { resolve(new TrimApp()); } catch (e) { console.warn('TrimApp:', e); resolve(null); }
+        }).catch(function(e) {
+          console.warn('loadTrimSdk:', e);
+          resolve(null);
+        });
+      });
+      return trimSdkPromise;
+    }
+
+    function waitWithTimeout(p, ms) {
+      return Promise.race([p, new Promise(function(_, reject) { setTimeout(function() { reject(new Error('timeout')); }, ms); })]);
+    }
+
+    // 是否运行在手机飞牛 App 的内嵌 WebView 中（与官方 SDK 判定移动端的 UA 标记一致）
+    function isFnosMobileApp() {
+      var ua = navigator.userAgent || '';
+      return /FNAppType|FNAppVer/.test(ua) || !!window.flutter_inappwebview;
+    }
+
+    async function openNavPage(ev) {
+      // 普通浏览器（桌面网页、独立浏览器）：不拦截，保持 <a target="_blank"> 的原生行为
+      if (!isFnosMobileApp()) return;
+      ev.preventDefault();
+      var url = navUrl || document.getElementById('nav-link').href;
+      if (!url || url === '#') return;
+      var sdk = await loadTrimSdk();
+      if (sdk) {
+        try {
+          // isWeb 在 SDK 初始化完成后才可靠（真实 App 内桥接在页面可交互前就已就绪，通常瞬间完成）
+          await waitWithTimeout(sdk.initPromise, 2000);
+        } catch (e) { /* 初始化失败或超时，走兜底 */ }
+        if (!sdk.isWeb) {
+          try {
+            await waitWithTimeout(sdk.openURL(url, '_blank'), 2000);   // 原生 openSystemBrowser
+            return;
+          } catch (e) { console.warn('sdk.openURL:', e); }
+        }
+      }
+      // 兜底：WebView 内 window.open 通常不被响应（返回 null），则直接在当前页跳转
+      var w = window.open(url, '_blank');
+      if (!w) window.location.href = url;
+    }
+    document.getElementById('nav-link').addEventListener('click', openNavPage);
 
     // ===== 更新检测 =====
     var updateData = null;

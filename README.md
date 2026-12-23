@@ -123,16 +123,16 @@ moogo/
 
 ### 方式一：飞牛应用中心
 
-1. 将 `moogo-1.3.10.fpk` 文件传到飞牛 NAS
+1. 将 `moogo-1.3.11.fpk` 文件传到飞牛 NAS
 2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
 3. 选择 FPK 文件，按向导配置端口和安全入口
 
 ### 方式二：SSH 命令行
 
 ```bash
-scp moogo-1.3.10.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.11.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.10.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.11.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -205,10 +205,10 @@ fnpack build --nosign
 
 ```bash
 # Linux / macOS
-mv moogo.fpk moogo-1.3.10.fpk
+mv moogo.fpk moogo-1.3.11.fpk
 
 # Windows PowerShell
-Rename-Item moogo.fpk moogo-1.3.10.fpk
+Rename-Item moogo.fpk moogo-1.3.11.fpk
 ```
 
 > 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
@@ -224,19 +224,19 @@ Rename-Item moogo.fpk moogo-1.3.10.fpk
 
 ```bash
 # 打 tag 触发自动打包（确保 manifest 中 version 与 tag 一致）
-git tag v1.3.10
-git push origin v1.3.10
+git tag v1.3.11
+git push origin v1.3.11
 ```
 
 ### 安装到飞牛设备
 
 ```bash
 # 传到飞牛设备
-scp moogo-1.3.10.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.11.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
 
 # 安装并启动
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.10.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.11.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -261,10 +261,9 @@ sudo appcenter-cli start moogo
 
 接下来要完善：
 
-1. 手机管理页上的「跳转到导航」没有唤起手机浏览器
-2. 优化管理页的编辑图标操作
-3. 优化管理页的编辑界面美化
-4. 优化导航页的布局
+1. 优化管理页的编辑图标操作
+2. 优化管理页的编辑界面美化
+3. 优化导航页的布局
 
 ## 作者
 

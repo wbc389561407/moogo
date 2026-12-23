@@ -31,3 +31,6 @@ fnpack
 
 # Local preview copies
 .workbuddy/preview/
+
+# Local test artifact (nav_store writes here when server.py is imported without env)
+app/nav_items.json

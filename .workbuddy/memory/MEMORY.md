@@ -88,3 +88,9 @@
 - **每次本地打包（fnpack build）前必须把版本号升一个补丁位**（如 1.3.2 → 1.3.3），除非用户明确说这次不要升。
 - 版本号需同步三处：`manifest` 的 `version`、`app/server.py` 的 `APP_VERSION`（健康检查接口返回）、`README.md` 中的文件名示例。
 - 打包后把 `moogo.fpk` 重命名为 `moogo-<版本>.fpk`。
+
+## 手机飞牛 App 内打开外链：用官方 JS SDK（v1.3.11 起）
+- 管理页入口是 `type: iframe`，手机 App 里运行在内嵌 WebView，`target="_blank"` 不会被响应。需要唤起系统浏览器时用 `@trimjs/web-app` 的 `sdk.openURL(url, '_blank')`（移动端调原生 `openSystemBrowser`）。
+- SDK 已内置为 `app/trimapp.js`（v0.7.0，纯 ESM），网关路由 `GET /app/moogo/trimapp.js`；manifest 已声明 `micro_app=true`（SDK 必需）。版本要求 fnOS ≥ 1.2.0401、飞牛 App ≥ 1.34.0，低于则自动回退 `window.open`。
+- 页面里的用法见 `admin_page.html` 的 `openNavPage`：**仅在 `isFnosMobileApp()` 为真时才 preventDefault**，普通浏览器保持原生 `<a target=_blank>`；读 `sdk.isWeb` 前必须先 await `sdk.initPromise`（构造时默认 true）。
+- 验证此类页面行为用 CDP 实时驱动（Node 22 自带 WebSocket + 无头 Edge `--remote-debugging-port`）；`--virtual-time-budget` 对动态 import 等真实网络请求不可靠。
