@@ -154,9 +154,18 @@ def _icon_path(port):
     return os.path.join(ICONS_DIR, _icon_filename(port))
 
 def _icon_url(port):
-    """图标 URL（前端通过 API 获取）"""
-    if os.path.exists(_icon_path(port)):
-        return f"/api/nav/icon/port_{port}.png"
+    """图标 URL（前端通过 API 获取）
+
+    带上文件修改时间作为版本号（?v=），图标响应允许浏览器缓存一天，
+    换图标后 URL 变化，管理页和导航页才能立即显示新图。
+    """
+    path = _icon_path(port)
+    if os.path.exists(path):
+        try:
+            ver = int(os.path.getmtime(path))
+        except Exception:
+            ver = 0
+        return f"/api/nav/icon/port_{port}.png?v={ver}"
     return None
 
 def _try_fnos_app_icon(port, source_type, source_detail):
@@ -793,8 +802,35 @@ _ALLOWED_ICON_TYPES = {
     "webp": "image/webp",
     "gif": "image/gif",
     "svg": "image/svg+xml",
+    "ico": "image/x-icon",
 }
 _MAX_ICON_SIZE = 512 * 1024  # 512KB
+
+
+def sniff_image_mime(data):
+    """按文件头识别图片类型，返回 MIME；无法识别返回 None
+
+    图标文件统一以 .png 命名保存（自动抓取的 favicon 可能是 ico/svg），
+    返回给浏览器时必须按真实内容设置 Content-Type，否则 SVG 会显示为损坏图片。
+    """
+    if not data or len(data) < 4:
+        return None
+    head = data[:16]
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"GIF87a") or head.startswith(b"GIF89a"):
+        return "image/gif"
+    if head.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    if head.startswith(b"\x00\x00\x01\x00"):
+        return "image/x-icon"
+    # SVG 是文本，可能带 BOM 或前导空白
+    stripped = data[:512].lstrip(b"\xef\xbb\xbf \t\r\n")
+    if stripped.startswith(b"<") and b"<svg" in data[:2048]:
+        return "image/svg+xml"
+    return None
 
 
 def get_icon_path(filename):
@@ -836,7 +872,12 @@ def upload_icon(item_id, file_data, filename):
     if filename and "." in filename:
         ext = filename.rsplit(".", 1)[-1].lower()
     if ext not in _ALLOWED_ICON_TYPES:
-        return False, "不支持的图片格式，仅支持 png/jpg/webp/gif/svg"
+        return False, "不支持的图片格式，仅支持 png/jpg/webp/gif/svg/ico"
+
+    # 按文件头校验真实内容，防止改了扩展名的非图片文件
+    mime = sniff_image_mime(file_data)
+    if not mime:
+        return False, "文件内容不是有效的图片"
 
     with _file_lock:
         data = load_nav_data()
@@ -857,7 +898,7 @@ def upload_icon(item_id, file_data, filename):
             return False, "标签没有端口信息"
 
         # 保存图标文件（统一用 .png 扩展名存储，保持与自动图标一致的路径规则）
-        # svg 也存为 .png 路径，但 MIME 在读取时按实际内容判断
+        # svg / ico 也存为 .png 路径，MIME 在读取时按文件头判断
         icon_file = _icon_path(port)
         try:
             with open(icon_file, "wb") as f:

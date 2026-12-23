@@ -31,7 +31,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.11"
+APP_VERSION = "1.3.12"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -354,10 +354,18 @@ def _register_nav_api(target, prefix, guard, extended):
 
     @target.route(base + "/icon/<filename>")
     def nav_icon(req, filename):
-        """返回图标文件"""
+        """返回图标文件（按文件头识别真实类型；svg 禁止内嵌脚本执行）"""
         icon_path = nav_store.get_icon_path(filename)
         if icon_path:
-            return _send_file(icon_path, "image/png")
+            with open(icon_path, "rb") as f:
+                data = f.read()
+            mime = nav_store.sniff_image_mime(data) or "image/png"
+            resp = _send_file(icon_path, mime)
+            if mime == "image/svg+xml":
+                # SVG 直接在浏览器打开时脚本会执行，这里禁止（<img> 引用不受影响）
+                resp.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+                resp.set_header("X-Content-Type-Options", "nosniff")
+            return resp
         return Response("Not found", 404)
 
     if not extended:
@@ -412,6 +420,42 @@ def _register_nav_api(target, prefix, guard, extended):
         if item_id and direction:
             return Response.json({"ok": nav_store.swap_custom_order(item_id, direction)})
         return Response.json({"ok": False, "error": "source_id and target_id required"}, 400)
+
+    @target.route(base + "/icon/upload", methods=["POST"])
+    @guard
+    def nav_icon_upload(req):
+        """上传自定义图标。请求体为图片二进制，标签 id 放 query，文件名放 X-Icon-Filename 头
+
+        不走 multipart（wsgi_mini 不解析表单），前端直接 fetch(body: file)。
+        """
+        from urllib.parse import parse_qs, unquote
+        item_id = (parse_qs(req.query_string).get("id") or [""])[0]
+        if not item_id:
+            return Response.json({"ok": False, "error": "id required"}, 400)
+        # 先按 Content-Length 粗拦，避免把超大请求体整个读进内存
+        try:
+            declared = int(req.header("Content-Length") or 0)
+        except ValueError:
+            declared = 0
+        if declared > nav_store._MAX_ICON_SIZE * 2:
+            return Response.json({"ok": False, "error": "文件超过 512KB 限制"}, 413)
+        filename = unquote(req.header("X-Icon-Filename", ""))
+        ok, result = nav_store.upload_icon(item_id, req.body, filename)
+        if not ok:
+            return Response.json({"ok": False, "error": result}, 400)
+        return Response.json({"ok": True, "icon": result})
+
+    @target.route(base + "/icon/reset", methods=["POST"])
+    @guard
+    def nav_icon_reset(req):
+        """恢复自动获取图标（删除自定义图标并立即重新抓取）"""
+        item_id = (req.get_json(silent=True) or {}).get("id")
+        if not item_id:
+            return Response.json({"ok": False, "error": "id required"}, 400)
+        ok, result = nav_store.reset_icon(item_id)
+        if not ok:
+            return Response.json({"ok": False, "error": result}, 400)
+        return Response.json({"ok": True, "icon": result})
 
 
 # ============================================================

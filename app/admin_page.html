@@ -264,6 +264,36 @@
     .field small { display: block; font-size: 11px; color: var(--light); margin-top: 5px; }
     .check-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--border-light); border-radius: var(--r-sm); font-size: 13px; cursor: pointer; }
 
+    /* ===== 弹窗内的图标编辑 ===== */
+    .icon-edit { display: flex; align-items: center; gap: 16px; padding: 14px; margin-bottom: 18px; background: var(--border-light); border-radius: var(--r); border: 1px dashed var(--border); }
+    .icon-edit.dragover { border-color: var(--primary); background: var(--primary-l); }
+    .icon-preview {
+      width: 64px; height: 64px; border-radius: 14px; background: linear-gradient(135deg, #c7d2fe, #a5b4fc); color: #3730a3;
+      display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; flex-shrink: 0; overflow: hidden;
+      box-shadow: var(--shadow); cursor: pointer; position: relative;
+    }
+    .icon-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .icon-preview.empty { background: var(--border); color: var(--muted); }
+    .icon-preview .icon-preview-cam { position: absolute; inset: 0; background: rgba(15,23,42,0.55); color: #fff; display: none; align-items: center; justify-content: center; }
+    .icon-preview:hover .icon-preview-cam { display: flex; }
+    .icon-preview.saving .icon-preview-cam { display: flex; }
+    .icon-info { flex: 1; min-width: 0; }
+    .icon-info-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+    .icon-tag { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; background: var(--border-light); color: var(--muted); }
+    .icon-tag.custom { background: var(--primary-l); color: var(--primary); }
+    .icon-tag.pending { background: var(--warning-l); color: #b45309; }
+    .icon-hint { font-size: 11.5px; color: var(--light); margin: 5px 0 8px; line-height: 1.5; }
+    .icon-ops { display: flex; gap: 8px; flex-wrap: wrap; }
+    /* 裁剪面板：选图后出现，拖动 / 缩放后点确定再上传 */
+    .icon-crop { display: flex; gap: 14px; align-items: flex-start; margin: 12px 0 18px; padding-top: 12px; border-top: 1px dashed var(--border); flex-wrap: wrap; }
+    .icon-crop-canvas-wrap { width: 200px; height: 200px; border-radius: 12px; overflow: hidden; background: #0f172a; flex-shrink: 0; cursor: grab; box-shadow: var(--shadow); }
+    .icon-crop-canvas-wrap:active { cursor: grabbing; }
+    .icon-crop-canvas-wrap canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+    .icon-crop-side { flex: 1; min-width: 160px; }
+    .icon-crop-side label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+    .icon-crop-side input[type=range] { width: 100%; margin-bottom: 10px; }
+    .icon-crop-side .icon-ops { margin-top: 10px; }
+
     /* ===== 通用 ===== */
     .loading { text-align: center; padding: 48px; color: var(--muted); font-size: 13px; grid-column: 1 / -1; }
     .spinner {
@@ -523,6 +553,40 @@
       </div>
       <div class="modal-body">
         <input type="hidden" id="edit-id">
+        <!-- 图标：点击预览或拖拽图片更换；创建时先创建标签再上传 -->
+        <div class="icon-edit" id="icon-edit">
+          <div class="icon-preview" id="icon-preview" onclick="pickIconFile()" title="点击选择图片">
+            <span id="icon-preview-fallback">?</span>
+            <img id="icon-preview-img" style="display:none" alt="">
+            <div class="icon-preview-cam" id="icon-preview-cam">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            </div>
+          </div>
+          <div class="icon-info">
+            <div class="icon-info-title">图标 <span class="icon-tag" id="icon-tag">自动获取</span></div>
+            <div class="icon-hint">点击左侧或拖拽图片更换。位图会进入裁剪框并保存为 256×256；SVG / ICO 原样上传，不超过 512KB</div>
+            <div class="icon-ops">
+              <input type="file" id="icon-file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.ico,image/*" style="display:none">
+              <button class="btn btn-sm" type="button" onclick="pickIconFile()">选择图片</button>
+              <button class="btn btn-sm" type="button" id="icon-reset-btn" style="display:none" onclick="markIconReset()">恢复自动获取</button>
+              <button class="btn btn-sm" type="button" id="icon-cancel-btn" style="display:none" onclick="cancelIconChange()">取消更换</button>
+            </div>
+          </div>
+        </div>
+        <div class="icon-crop" id="icon-crop" style="display:none">
+          <div class="icon-crop-canvas-wrap" id="icon-crop-wrap">
+            <canvas id="icon-crop-canvas"></canvas>
+          </div>
+          <div class="icon-crop-side">
+            <label for="icon-crop-zoom">缩放 <span id="icon-crop-zoom-label">1.0×</span></label>
+            <input type="range" id="icon-crop-zoom" min="1" max="4" step="0.01" value="1">
+            <div class="icon-hint">拖动图片调整位置，滑块或滚轮缩放；黑色方框内的部分会保存为 256×256 图标</div>
+            <div class="icon-ops">
+              <button class="btn btn-sm btn-primary" type="button" onclick="confirmIconCrop()">确定</button>
+              <button class="btn btn-sm" type="button" onclick="cancelIconChange()">取消</button>
+            </div>
+          </div>
+        </div>
         <div class="form-grid" id="create-fields" style="display:none">
           <div class="field full"><label>访问地址（URL）</label><input id="edit-url" type="text" placeholder="http://192.168.x.x:port"></div>
           <div class="field"><label>端口</label><input id="edit-port" type="number" placeholder="如 8080"></div>
@@ -907,6 +971,268 @@
       if (item) { item.visible = visible; renderNavTable(navData.items); }
     }
 
+    // ===== 弹窗内的图标编辑 =====
+    // iconState 在打开弹窗时重置；保存时按 file（待上传）/ reset（恢复自动）决定要调的接口
+    var iconState = {file: null, fileName: '', reset: false, current: null, source: 'auto', previewUrl: null};
+    var ICON_EXTS = ['png','jpg','jpeg','webp','gif','svg','ico'];
+    var ICON_MAX_BYTES = 512 * 1024;          // 不经裁剪直接上传的上限
+    var ICON_SOURCE_MAX_BYTES = 20 * 1024 * 1024; // 送进裁剪器的原图上限
+    var CROP_OUT_SIZE = 256;                  // 裁剪输出边长
+
+    function resetIconState(currentIcon, source) {
+      discardCrop();
+      iconState = {file: null, fileName: '', reset: false, current: currentIcon || null, source: source || 'auto', previewUrl: null};
+      var input = document.getElementById('icon-file');
+      if (input) input.value = '';
+      renderIconState();
+    }
+
+    function renderIconState() {
+      var preview = document.getElementById('icon-preview');
+      var img = document.getElementById('icon-preview-img');
+      var fallback = document.getElementById('icon-preview-fallback');
+      var tag = document.getElementById('icon-tag');
+      var name = (document.getElementById('edit-name').value || '?').trim();
+      var src = iconState.previewUrl || iconState.current;
+      if (iconState.reset) src = null;
+      if (src) {
+        img.src = src;
+        img.style.display = 'block';
+        fallback.style.display = 'none';
+        preview.classList.remove('empty');
+      } else {
+        img.removeAttribute('src');
+        img.style.display = 'none';
+        fallback.textContent = (name || '?')[0].toUpperCase();
+        fallback.style.display = '';
+        preview.classList.add('empty');
+      }
+      tag.className = 'icon-tag' + (iconState.file ? ' pending' : (iconState.source === 'custom' && !iconState.reset ? ' custom' : ''));
+      tag.textContent = iconState.file ? '待上传' : (iconState.reset ? '将恢复自动' : (iconState.source === 'custom' ? '自定义' : '自动获取'));
+      document.getElementById('icon-reset-btn').style.display = (iconState.source === 'custom' && !iconState.reset) ? '' : 'none';
+      document.getElementById('icon-cancel-btn').style.display = (iconState.file || iconState.reset) ? '' : 'none';
+    }
+
+    function pickIconFile() {
+      if (document.getElementById('icon-preview').classList.contains('saving')) return;
+      document.getElementById('icon-file').click();
+    }
+
+    function acceptIconFile(file) {
+      if (!file) return;
+      var ext = (file.name.indexOf('.') > -1 ? file.name.split('.').pop() : '').toLowerCase();
+      if (ICON_EXTS.indexOf(ext) === -1) { showToast('仅支持 PNG / JPG / WEBP / GIF / SVG / ICO 图片', 'err'); return; }
+      if (file.size > ICON_SOURCE_MAX_BYTES) { showToast('图片太大，请选择 20MB 以内的图片', 'err'); return; }
+      // SVG / ICO 不裁剪，原样上传；位图先进裁剪框
+      if (ext === 'svg' || ext === 'ico') { acceptIconAsIs(file); return; }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function() { URL.revokeObjectURL(url); openCrop(img); };
+      img.onerror = function() { URL.revokeObjectURL(url); acceptIconAsIs(file); };
+      img.src = url;
+    }
+
+    function acceptIconAsIs(file) {
+      if (file.size > ICON_MAX_BYTES) { showToast('图片不能超过 512KB（当前 ' + Math.ceil(file.size / 1024) + 'KB）', 'err'); return; }
+      setIconFile(file, file.name);
+    }
+
+    function setIconFile(blob, name) {
+      discardCrop();
+      if (iconState.previewUrl) URL.revokeObjectURL(iconState.previewUrl);
+      iconState.file = blob;
+      iconState.fileName = name;
+      iconState.reset = false;
+      iconState.previewUrl = URL.createObjectURL(blob);
+      renderIconState();
+    }
+
+    // ----- 裁剪：正方形取景框，拖动改位置、缩放改取景范围 -----
+    // crop.side = 取景框在原图上的边长；crop.x / crop.y = 取景框左上角（原图像素）
+    var crop = null;
+    var CROP_VIEW = 200;
+
+    function openCrop(img) {
+      var side = Math.min(img.naturalWidth, img.naturalHeight);
+      crop = {img: img, side: side, x: (img.naturalWidth - side) / 2, y: (img.naturalHeight - side) / 2, z: 1};
+      document.getElementById('icon-crop').style.display = '';
+      document.getElementById('icon-crop-zoom').value = '1';
+      document.getElementById('icon-crop-zoom-label').textContent = '1.0×';
+      renderCrop();
+    }
+
+    function discardCrop() {
+      crop = null;
+      document.getElementById('icon-crop').style.display = 'none';
+    }
+
+    function clampCrop() {
+      if (!crop) return;
+      var w = crop.img.naturalWidth, h = crop.img.naturalHeight;
+      crop.side = Math.min(w, h) / crop.z;
+      crop.x = Math.min(Math.max(0, crop.x), w - crop.side);
+      crop.y = Math.min(Math.max(0, crop.y), h - crop.side);
+    }
+
+    function renderCrop() {
+      if (!crop) return;
+      clampCrop();
+      var canvas = document.getElementById('icon-crop-canvas');
+      var dpr = window.devicePixelRatio || 1;
+      var px = Math.round(CROP_VIEW * dpr);
+      if (canvas.width !== px) { canvas.width = px; canvas.height = px; }
+      var ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, CROP_VIEW, CROP_VIEW);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(crop.img, crop.x, crop.y, crop.side, crop.side, 0, 0, CROP_VIEW, CROP_VIEW);
+    }
+
+    function setCropZoom(z) {
+      if (!crop) return;
+      // 以当前取景框中心为基准缩放
+      var cx = crop.x + crop.side / 2, cy = crop.y + crop.side / 2;
+      crop.z = Math.min(4, Math.max(1, z));
+      crop.side = Math.min(crop.img.naturalWidth, crop.img.naturalHeight) / crop.z;
+      crop.x = cx - crop.side / 2;
+      crop.y = cy - crop.side / 2;
+      document.getElementById('icon-crop-zoom').value = String(crop.z);
+      document.getElementById('icon-crop-zoom-label').textContent = crop.z.toFixed(1) + '×';
+      renderCrop();
+    }
+
+    // 把取景框内容渲染成 CROP_OUT_SIZE 的 PNG；返回 Promise<File>，失败时 resolve(null)
+    function renderCropBlob() {
+      return new Promise(function(resolve) {
+        if (!crop) { resolve(null); return; }
+        try {
+          clampCrop();
+          var out = document.createElement('canvas');
+          out.width = CROP_OUT_SIZE;
+          out.height = CROP_OUT_SIZE;
+          var ctx = out.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(crop.img, crop.x, crop.y, crop.side, crop.side, 0, 0, CROP_OUT_SIZE, CROP_OUT_SIZE);
+          out.toBlob(function(blob) { resolve(blob); }, 'image/png');
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    }
+
+    async function confirmIconCrop() {
+      if (!crop) return;
+      var blob = await renderCropBlob();
+      if (!blob) { showToast('图片处理失败，请换一张试试', 'err'); return; }
+      setIconFile(blob, 'icon.png');
+    }
+
+    // 保存时若裁剪框还开着，先按当前取景自动确定
+    async function finalizeCropIfPending() {
+      if (!crop) return true;
+      var blob = await renderCropBlob();
+      if (!blob) { showToast('图片处理失败，请换一张试试', 'err'); return false; }
+      setIconFile(blob, 'icon.png');
+      return true;
+    }
+
+    (function initCropEvents() {
+      var wrap = document.getElementById('icon-crop-wrap');
+      var dragging = false, lastX = 0, lastY = 0, moved = false;
+      var toImg = function(dx, dy) {
+        // 画布上每 1px 对应原图 side / CROP_VIEW 像素
+        var k = crop.side / CROP_VIEW;
+        crop.x -= dx * k;
+        crop.y -= dy * k;
+      };
+      wrap.addEventListener('pointerdown', function(e) {
+        if (!crop) return;
+        dragging = true; moved = false; lastX = e.clientX; lastY = e.clientY;
+        try { wrap.setPointerCapture(e.pointerId); } catch (e) { /* 个别环境不支持指针捕获，退化为普通拖动 */ }
+      });
+      wrap.addEventListener('pointermove', function(e) {
+        if (!dragging || !crop) return;
+        var dx = e.clientX - lastX, dy = e.clientY - lastY;
+        if (dx || dy) moved = true;
+        lastX = e.clientX; lastY = e.clientY;
+        toImg(dx, dy);
+        renderCrop();
+      });
+      ['pointerup', 'pointercancel'].forEach(function(ev) {
+        wrap.addEventListener(ev, function() { dragging = false; });
+      });
+      wrap.addEventListener('wheel', function(e) {
+        if (!crop) return;
+        e.preventDefault();
+        setCropZoom(crop.z * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+      }, {passive: false});
+      document.getElementById('icon-crop-zoom').addEventListener('input', function() {
+        setCropZoom(parseFloat(this.value) || 1);
+      });
+    })();
+
+    function markIconReset() {
+      discardCrop();
+      iconState.reset = true;
+      iconState.file = null;
+      if (iconState.previewUrl) URL.revokeObjectURL(iconState.previewUrl);
+      iconState.previewUrl = null;
+      renderIconState();
+    }
+
+    function cancelIconChange() {
+      discardCrop();
+      iconState.file = null;
+      iconState.reset = false;
+      if (iconState.previewUrl) URL.revokeObjectURL(iconState.previewUrl);
+      iconState.previewUrl = null;
+      renderIconState();
+    }
+
+    // 保存弹窗时调用：按需上传 / 重置图标。createNew 为 true 时 id 是刚创建的标签 id
+    async function submitIconChange(id) {
+      var preview = document.getElementById('icon-preview');
+      preview.classList.add('saving');
+      try {
+        if (iconState.file) {
+          var resp = await fetch(API_BASE + '/api/nav/icon/upload?id=' + encodeURIComponent(id), {
+            method: 'POST', credentials: 'same-origin', body: iconState.file,
+            headers: {'X-Icon-Filename': encodeURIComponent(iconState.fileName || 'icon.png')}
+          });
+          var data = await resp.json().catch(function() { return {}; });
+          if (!data.ok) { showToast('图标上传失败：' + (data.error || '未知错误'), 'err'); return false; }
+          showToast('图标已更新');
+        } else if (iconState.reset) {
+          var resp2 = await fetch(API_BASE + '/api/nav/icon/reset', {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin',
+            body: JSON.stringify({id: id})
+          });
+          var data2 = await resp2.json().catch(function() { return {}; });
+          if (!data2.ok) { showToast('恢复自动图标失败：' + (data2.error || '未知错误'), 'err'); return false; }
+          showToast('已恢复自动获取图标');
+        }
+        return true;
+      } catch (e) {
+        showToast('图标操作失败：' + e, 'err');
+        return false;
+      } finally {
+        preview.classList.remove('saving');
+      }
+    }
+
+    (function initIconEditEvents() {
+      var input = document.getElementById('icon-file');
+      input.addEventListener('change', function() { acceptIconFile(input.files[0]); });
+      var zone = document.getElementById('icon-edit');
+      ['dragenter', 'dragover'].forEach(function(ev) { zone.addEventListener(ev, function(e) { e.preventDefault(); zone.classList.add('dragover'); }); });
+      ['dragleave', 'drop'].forEach(function(ev) { zone.addEventListener(ev, function(e) { e.preventDefault(); zone.classList.remove('dragover'); }); });
+      zone.addEventListener('drop', function(e) { acceptIconFile(e.dataTransfer.files && e.dataTransfer.files[0]); });
+      document.getElementById('edit-name').addEventListener('input', renderIconState);
+    })();
+
     function editItem(id) {
       if (!navData) return;
       var item = navData.items.find(function(i) { return i.id === id; });
@@ -920,6 +1246,8 @@
       document.getElementById('edit-visible').checked = item.visible !== false;
       var eps = item.endpoints || (item.url ? [item.url] : []);
       document.getElementById('edit-endpoints').value = eps.join('\n');
+      var iconUrl = item.icon ? (item.icon.startsWith('http') ? item.icon : API_BASE + item.icon) : null;
+      resetIconState(iconUrl, item.icon_source || 'auto');
       document.getElementById('modal-overlay').classList.add('show');
       setTimeout(function() { document.getElementById('edit-name').focus(); }, 50);
     }
@@ -935,11 +1263,16 @@
       document.getElementById('edit-clicks').value = '0';
       document.getElementById('edit-remark').value = '';
       document.getElementById('edit-visible').checked = true;
+      resetIconState(null, 'auto');
       document.getElementById('modal-overlay').classList.add('show');
       setTimeout(function() { document.getElementById('edit-url').focus(); }, 50);
     }
 
-    function closeModal() { document.getElementById('modal-overlay').classList.remove('show'); }
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.remove('show');
+      discardCrop();
+      if (iconState.previewUrl) URL.revokeObjectURL(iconState.previewUrl);
+    }
 
     async function saveItem() {
       var id = document.getElementById('edit-id').value;
@@ -956,7 +1289,7 @@
         if (!url) { showToast('请输入访问地址', 'err'); return; }
         if (!port) { showToast('请输入端口', 'err'); return; }
         if (!endpoints.length) endpoints = [url];
-        await fetch(API_BASE + '/api/nav/create', {
+        var resp = await fetch(API_BASE + '/api/nav/create', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           credentials: 'same-origin',
@@ -969,6 +1302,9 @@
             endpoints: endpoints
           })
         });
+        var data = await resp.json().catch(function() { return {}; });
+        if (!data.ok) { showToast('创建失败：' + (data.error || '未知错误'), 'err'); return; }
+        id = data.id;
         showToast('标签已创建');
       } else {
         var body = {id: id, name: name, remark: document.getElementById('edit-remark').value, visible: document.getElementById('edit-visible').checked, status: 'normal', endpoints: endpoints};
@@ -976,6 +1312,9 @@
         await fetch(API_BASE + '/api/nav/click-set', {method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify({id: id, count: parseInt(document.getElementById('edit-clicks').value) || 0})});
         showToast('已保存');
       }
+      // 先提交标签本身，再处理图标（创建时需要用新标签的 id 上传；裁剪框还开着就先按当前取景生成）
+      if (crop && !(await finalizeCropIfPending())) return;
+      if (iconState.file || iconState.reset) await submitIconChange(id);
       closeModal();
       loadNav();
     }

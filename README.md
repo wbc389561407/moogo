@@ -41,8 +41,9 @@
 - **导航标签管理**（主功能）：
   - 扫描新服务
   - 批量选择 / 批量显示 / 批量隐藏 / 批量删除
-  - 手动创建标签（填 URL + 端口 + 名称）
+  - 手动创建标签（填 URL + 端口 + 名称，可直接带上自定义图标）
   - 编辑标签名称、备注、点击次数
+  - 自定义标签图标：选择或拖拽本地图片（PNG / JPG / WEBP / GIF / SVG / ICO，≤512KB），随时恢复自动获取
   - 控制每个标签是否显示在导航页
 - **端口检测**：
   - 统计卡片（总端口数 / 对外 / Docker / 飞牛应用 / 系统服务等）
@@ -123,16 +124,16 @@ moogo/
 
 ### 方式一：飞牛应用中心
 
-1. 将 `moogo-1.3.11.fpk` 文件传到飞牛 NAS
+1. 将 `moogo-1.3.12.fpk` 文件传到飞牛 NAS
 2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
 3. 选择 FPK 文件，按向导配置端口和安全入口
 
 ### 方式二：SSH 命令行
 
 ```bash
-scp moogo-1.3.11.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.12.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.11.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.12.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -205,10 +206,10 @@ fnpack build --nosign
 
 ```bash
 # Linux / macOS
-mv moogo.fpk moogo-1.3.11.fpk
+mv moogo.fpk moogo-1.3.12.fpk
 
 # Windows PowerShell
-Rename-Item moogo.fpk moogo-1.3.11.fpk
+Rename-Item moogo.fpk moogo-1.3.12.fpk
 ```
 
 > 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
@@ -224,19 +225,19 @@ Rename-Item moogo.fpk moogo-1.3.11.fpk
 
 ```bash
 # 打 tag 触发自动打包（确保 manifest 中 version 与 tag 一致）
-git tag v1.3.11
-git push origin v1.3.11
+git tag v1.3.12
+git push origin v1.3.12
 ```
 
 ### 安装到飞牛设备
 
 ```bash
 # 传到飞牛设备
-scp moogo-1.3.11.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.12.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
 
 # 安装并启动
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.11.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.12.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -261,9 +262,8 @@ sudo appcenter-cli start moogo
 
 接下来要完善：
 
-1. 优化管理页的编辑图标操作
-2. 优化管理页的编辑界面美化
-3. 优化导航页的布局
+1. 优化管理页的编辑界面美化
+2. 优化导航页的布局
 
 ## 作者
 
