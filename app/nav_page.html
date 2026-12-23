@@ -985,7 +985,7 @@
         var item = navData.items.find(function(i) { return i.id === id; });
         if (item) {
           item.click_count = (item.click_count || 0) + 1;
-          // 新增标签点击一次后改为正常
+          // 新发现的卡片点击一次后改为正常
           if (item.status === 'new') {
             item.status = 'normal';
             fetch('/api/nav/item', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id, status: 'normal'})});

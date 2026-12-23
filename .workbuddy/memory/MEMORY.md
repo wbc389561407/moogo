@@ -46,7 +46,7 @@
 ### 测试机 B — 192.168.5.186（新版 fnOS）
 - SSH：端口 22，账号 fnos，密码 fnos
 - 系统：fnOS v1.2.1202（Debian 12 bookworm），Python 3.11.2（系统 Python 里还留有旧版 moogo 装的 Flask 3.1.3，1.3.0 起不再使用）
-- 最新已打包版本为 1.3.9（2026-12-22，含导航页换肤与搜索引擎搜索框），尚未安装到测试机
+- 最新已打包版本为 1.3.14（2026-12-23，卡片管理页健壮性修复），尚未安装到测试机；用户真机验证过的是 1.3.12
 - fnos 用户无 sudo 权限，但可用 `echo fnos | sudo -S <cmd>` 执行 sudo
 - paramiko 执行 sudo 时把密码和脚本一起写入标准输入（`sudo -S -p '' bash -s`），不要用 `bash -c '...'` 包裹含引号的命令
 - 远程 `pkill -f` 要写成 `[s]canner_worker.py` 这种形式，否则会匹配到自己的命令行把会话杀掉
@@ -83,6 +83,14 @@
 - 路由 / 请求 / 响应用 `app/wsgi_mini.py`（App、Request、Response）；新增视图写成 `def view(req):` 并返回 `Response` / `Response.json(...)`。
 - 导航相关 API 统一在 `server.py` 的 `_register_nav_api(target, prefix, guard, extended)` 注册：公开端口只提供只读 + 排序相关接口，管理类接口仅网关侧。
 - 本地回归：`python test_wsgi_local.py [安全入口]`（数据目录在系统临时目录，可带参数测试安全入口）。
+
+## 命名约定（用户指定，2026-12-23）
+- 管理页里导航页上的每个入口叫**「卡片」**，第一个标签页叫**「卡片管理」**，不要再用「导航标签 / 标签」称呼（易与浏览器标签页混淆）。代码里的 `nav` 命名（路由、`nav_items.json`）保持不变。
+
+## 管理页前端约定（admin_page.html，2026-12-23 起）
+- 请求统一走 `readJSON` / `fetchJSON` / `sendJSON`；改卡片字段用 `setItemFields(id, patch)`。**后端写接口失败是 HTTP 200 + `{"ok": false}`，必须检查响应体的 `ok`**。
+- 行内 `onclick` / `onchange` 不要拼接用户输入（名称、备注等），一律放 `data-*` 属性再读取；只允许拼服务端生成的 `item.id`。
+- 后台批量接口（后端一次处理多个 id）尚未做，用户决定暂缓；做时必须放在 `_register_nav_api` 的 `if not extended: return` 之后，防止公开端口暴露写接口。
 
 ## 打包约定
 - **每次本地打包（fnpack build）前必须把版本号升一个补丁位**（如 1.3.2 → 1.3.3），除非用户明确说这次不要升。

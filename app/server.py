@@ -31,7 +31,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.12"
+APP_VERSION = "1.3.14"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -286,10 +286,10 @@ def _noop(fn):
 
 
 # ============================================================
-# 导航标签 API — 网关侧与公开侧共用同一份实现
+# 导航卡片 API — 网关侧与公开侧共用同一份实现
 # ============================================================
 def _register_nav_api(target, prefix, guard, extended):
-    """把导航标签 API 注册到指定 App。
+    """把导航卡片 API 注册到指定 App。
 
     target:   wsgi_mini.App
     prefix:   路由前缀（网关侧 "/app/moogo"，公开侧 ""）
@@ -315,7 +315,7 @@ def _register_nav_api(target, prefix, guard, extended):
     @target.route(base + "/click", methods=["POST"])
     @guard
     def nav_click(req):
-        """记录标签点击"""
+        """记录卡片点击"""
         item_id = (req.get_json(silent=True) or {}).get("id")
         if not item_id:
             return Response.json({"ok": False, "error": "id required"}, 400)
@@ -324,7 +324,7 @@ def _register_nav_api(target, prefix, guard, extended):
     @target.route(base + "/item", methods=["PUT"])
     @guard
     def nav_update_item(req):
-        """编辑标签"""
+        """编辑卡片"""
         body = req.get_json(silent=True) or {}
         item_id = body.get("id")
         if not item_id:
@@ -390,7 +390,7 @@ def _register_nav_api(target, prefix, guard, extended):
     @target.route(base + "/delete", methods=["POST"])
     @guard
     def nav_delete(req):
-        """删除标签（同时清理图标）"""
+        """删除卡片（同时清理图标）"""
         item_id = (req.get_json(silent=True) or {}).get("id")
         if not item_id:
             return Response.json({"ok": False, "error": "id required"}, 400)
@@ -399,7 +399,7 @@ def _register_nav_api(target, prefix, guard, extended):
     @target.route(base + "/create", methods=["POST"])
     @guard
     def nav_create(req):
-        """手动创建标签"""
+        """手动创建卡片"""
         body = req.get_json(silent=True) or {}
         name, url, port = body.get("name"), body.get("url"), body.get("port")
         if not name or not url or not port:
@@ -424,7 +424,7 @@ def _register_nav_api(target, prefix, guard, extended):
     @target.route(base + "/icon/upload", methods=["POST"])
     @guard
     def nav_icon_upload(req):
-        """上传自定义图标。请求体为图片二进制，标签 id 放 query，文件名放 X-Icon-Filename 头
+        """上传自定义图标。请求体为图片二进制，卡片 id 放 query，文件名放 X-Icon-Filename 头
 
         不走 multipart（wsgi_mini 不解析表单），前端直接 fetch(body: file)。
         """

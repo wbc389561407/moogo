@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 moogo — nav_store.py
-导航标签持久化管理：JSON 文件读写 + 后台扫描比对 + 点击统计 + 图标获取保存
+导航卡片持久化管理：JSON 文件读写 + 后台扫描比对 + 点击统计 + 图标获取保存
 
 数据文件: /vol1/@appdata/moogo/nav_items.json (TRIM_PKGVAR)
 图标目录: /vol1/@appdata/moogo/icons/
@@ -299,7 +299,7 @@ def _try_favicon_icon(port, protocol="http"):
     return False
 
 def fetch_icon(nav_item):
-    """获取单个标签的图标（多策略）
+    """获取单个卡片的图标（多策略）
 
     用户自定义图标（icon_source == "custom"）不会被覆盖。
 
@@ -378,7 +378,7 @@ def fetch_icons_batch(items):
 # ============================================================
 
 def initialize_nav_data():
-    """第一次初始化：扫描端口，生成 JSON。首次扫描的标签默认 visible=true"""
+    """第一次初始化：扫描端口，生成 JSON。首次扫描的卡片默认 visible=true"""
     import port_scanner
     raw_items = port_scanner.get_nav_items()
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -517,8 +517,8 @@ def scan_and_merge():
                     elif not item.get("icon"):
                         item["icon"] = _icon_url(item["port"])
 
-            # 标记离线：不在本次扫描结果里的标签标记为离线
-            # 手动创建的标签（source_type="manual"）不参与离线判定
+            # 标记离线：不在本次扫描结果里的卡片标记为离线
+            # 手动创建的卡片（source_type="manual"）不参与离线判定
             for item in data["items"]:
                 if item.get("source_type") == "manual":
                     continue
@@ -658,11 +658,11 @@ def record_click(item_id):
 
 
 # ============================================================
-# 编辑标签
+# 编辑卡片
 # ============================================================
 
 def update_item(item_id, updates):
-    """更新标签信息"""
+    """更新卡片信息"""
     with _file_lock:
         data = load_nav_data()
         if not data:
@@ -690,7 +690,7 @@ def set_click_count(item_id, count):
         return False
 
 def create_item(name, url, port, remark="", visible=True, endpoints=None):
-    """手动创建新标签"""
+    """手动创建新卡片"""
     with _file_lock:
         data = load_nav_data()
         if not data:
@@ -726,7 +726,7 @@ def create_item(name, url, port, remark="", visible=True, endpoints=None):
             "source_detail": "手动创建",
             "http_status": 200,
             "icon": None,
-            "icon_source": "auto",   # 手动创建的标签默认 auto，用户可后续上传自定义图标
+            "icon_source": "auto",   # 手动创建的卡片默认 auto，用户可后续上传自定义图标
             "seq": next_seq,
             "custom_order": next_seq,
             "visible": visible,
@@ -737,15 +737,15 @@ def create_item(name, url, port, remark="", visible=True, endpoints=None):
         return True, item["id"]
 
 def delete_item(item_id):
-    """从 JSON 中删除标签，同时清理对应的图标文件
+    """从 JSON 中删除卡片，同时清理对应的图标文件
 
-    删除后下次扫描到该端口会作为新标签重新出现，届时会重新获取图标。
+    删除后下次扫描到该端口会作为新卡片重新出现，届时会重新获取图标。
     """
     with _file_lock:
         data = load_nav_data()
         if not data:
             return False
-        # 找到要删除的标签，提取 port 用于清理图标
+        # 找到要删除的卡片，提取 port 用于清理图标
         deleted_item = None
         for item in data["items"]:
             if item["id"] == item_id:
@@ -857,7 +857,7 @@ def upload_icon(item_id, file_data, filename):
     """保存用户上传的自定义图标
 
     参数：
-      item_id: 标签 ID（如 port_8089）
+      item_id: 卡片 ID（如 port_8089）
       file_data: 图片二进制数据（bytes）
       filename: 原始文件名（用于提取扩展名）
 
@@ -884,18 +884,18 @@ def upload_icon(item_id, file_data, filename):
         if not data:
             return False, "导航数据不存在"
 
-        # 查找标签
+        # 查找卡片
         item = None
         for it in data["items"]:
             if it["id"] == item_id:
                 item = it
                 break
         if not item:
-            return False, "标签不存在"
+            return False, "卡片不存在"
 
         port = item.get("port")
         if not port:
-            return False, "标签没有端口信息"
+            return False, "卡片没有端口信息"
 
         # 保存图标文件（统一用 .png 扩展名存储，保持与自动图标一致的路径规则）
         # svg / ico 也存为 .png 路径，MIME 在读取时按文件头判断
@@ -933,11 +933,11 @@ def reset_icon(item_id):
                 item = it
                 break
         if not item:
-            return False, "标签不存在"
+            return False, "卡片不存在"
 
         port = item.get("port")
         if not port:
-            return False, "标签没有端口信息"
+            return False, "卡片没有端口信息"
 
         # 删除当前图标文件
         try:
@@ -1002,7 +1002,7 @@ def set_sort_strategy(strategy):
         return True
 
 def sort_items(items, strategy):
-    """按策略排序标签列表"""
+    """按策略排序卡片列表"""
     if strategy == "port":
         return sorted(items, key=lambda x: x.get("port", 0))
     elif strategy == "click":
@@ -1014,7 +1014,7 @@ def sort_items(items, strategy):
     return items
 
 def swap_custom_order(item_id, direction):
-    """交换两个标签的 custom_order（上移/下移，管理页面用）"""
+    """交换两个卡片的 custom_order（上移/下移，管理页面用）"""
     with _file_lock:
         data = load_nav_data()
         if not data:
@@ -1050,7 +1050,7 @@ def reorder_item(source_id, target_id):
         if not data:
             return False
 
-        # 只对非离线标签排序
+        # 只对非离线卡片排序
         items = [i for i in data["items"] if i.get("status") != "offline"]
         offline = [i for i in data["items"] if i.get("status") == "offline"]
         items.sort(key=lambda x: x.get("custom_order", 0))

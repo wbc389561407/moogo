@@ -334,7 +334,7 @@
     }
     /* ===== 响应式：手机 ===== */
     @media (max-width: 640px) {
-      /* 顶栏改为两行：第一行 品牌 + 打开导航页 + 版本，第二行三个标签平分并显示文字 */
+      /* 顶栏改为两行：第一行 品牌 + 打开导航页 + 版本，第二行三个卡片平分并显示文字 */
       .sidebar { flex-wrap: wrap; }
       .brand { order: 1; flex: 1; min-width: 0; padding: 10px 10px 10px 14px; gap: 10px; }
       .brand-logo { width: 32px; height: 32px; border-radius: 9px; padding: 2px; }
@@ -370,7 +370,7 @@
       /* 表格：手机隐藏次要列，其余部分可横向滑动 */
       .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
       .port-table th, .port-table td { padding: 9px 10px; }
-      /* 导航标签表：隐藏「点击」「来源」 */
+      /* 卡片表：隐藏「点击」「来源」 */
       #nav-visible-wrap th:nth-child(6), #nav-visible-wrap td:nth-child(6),
       #nav-visible-wrap th:nth-child(7), #nav-visible-wrap td:nth-child(7),
       #nav-hidden-wrap th:nth-child(6), #nav-hidden-wrap td:nth-child(6),
@@ -408,7 +408,7 @@
       <div class="side-nav-label">管理</div>
       <div class="tab active" onclick="switchTab('nav', this)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-        <span>导航标签</span>
+        <span>卡片管理</span>
         <span class="tab-badge" id="badge-nav">0</span>
       </div>
       <div class="tab" onclick="switchTab('ports', this)">
@@ -436,11 +436,11 @@
   </aside>
 
   <div class="content">
-    <!-- 导航标签管理 -->
+    <!-- 卡片管理 -->
     <div class="view active" id="view-nav">
       <div class="page-head">
         <div>
-          <div class="page-title">导航标签</div>
+          <div class="page-title">卡片管理</div>
           <div class="page-desc" id="nav-info">加载中...</div>
         </div>
         <div class="page-actions">
@@ -462,7 +462,7 @@
         <span class="nav-group-dot on"></span>
         <b>已显示</b>
         <span class="badge badge-normal" id="nav-visible-count">0</span>
-        <small>这些标签会出现在导航页</small>
+        <small>这些卡片会出现在导航页</small>
       </div>
       <div class="table-wrap" id="nav-visible-wrap" style="margin-bottom:24px">
         <table class="port-table">
@@ -476,7 +476,7 @@
         <span class="nav-group-dot off"></span>
         <b>未显示</b>
         <span class="badge badge-offline" id="nav-hidden-count">0</span>
-        <small>这些标签不会出现在导航页，打开"显示"开关即可开启</small>
+        <small>这些卡片不会出现在导航页，打开"显示"开关即可开启</small>
       </div>
       <div class="table-wrap" id="nav-hidden-wrap">
         <table class="port-table">
@@ -548,12 +548,12 @@
   <div class="modal-overlay" id="modal-overlay">
     <div class="modal">
       <div class="modal-head">
-        <h3 id="modal-title">编辑标签</h3>
+        <h3 id="modal-title">编辑卡片</h3>
         <button class="modal-close" onclick="closeModal()" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="edit-id">
-        <!-- 图标：点击预览或拖拽图片更换；创建时先创建标签再上传 -->
+        <!-- 图标：点击预览或拖拽图片更换；创建时先创建卡片再上传 -->
         <div class="icon-edit" id="icon-edit">
           <div class="icon-preview" id="icon-preview" onclick="pickIconFile()" title="点击选择图片">
             <span id="icon-preview-fallback">?</span>
@@ -635,10 +635,39 @@
     var portData = null, navData = null, currentFilter = 'all';
     var API_BASE = window.location.pathname.startsWith('/app/moogo') ? '/app/moogo' : '';
 
-    async function fetchJSON(url) {
-      var resp = await fetch(url, {credentials: 'same-origin'});
+    // 请求失败时抛出带可读信息的 Error；成功时返回解析后的 JSON
+    async function readJSON(resp) {
       var text = await resp.text();
-      return JSON.parse(text);
+      var data = null;
+      try { data = JSON.parse(text); } catch (e) { /* 非 JSON（如网关返回的登录页） */ }
+      if (!resp.ok) {
+        var hint = (resp.status === 401 || resp.status === 403)
+          ? '没有权限或登录已过期，请刷新页面重新登录'
+          : '请求失败（HTTP ' + resp.status + '）';
+        throw new Error(data && data.error ? data.error : hint);
+      }
+      if (data === null || typeof data !== 'object') throw new Error('返回内容不是有效 JSON');
+      return data;
+    }
+
+    async function fetchJSON(url, opts) {
+      return readJSON(await fetch(url, Object.assign({credentials: 'same-origin'}, opts || {})));
+    }
+
+    // 发送 JSON 写请求；返回解析后的 JSON（HTTP 错误时抛出）
+    async function sendJSON(url, method, body) {
+      return fetchJSON(url, {
+        method: method,
+        headers: {'Content-Type': 'application/json'},
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+    }
+
+    // 更新单个卡片字段，接口返回 ok=false 时抛出
+    async function setItemFields(id, patch) {
+      var data = await sendJSON(API_BASE + '/api/nav/item', 'PUT', Object.assign({id: id}, patch));
+      if (!data.ok) throw new Error(data.error || '保存失败');
+      return data;
     }
 
     function esc(s) {
@@ -666,7 +695,7 @@
         document.getElementById('badge-ports').textContent = (data.summary || {}).total || 0;
         document.getElementById('scan-info').textContent = '上次扫描: ' + (data.scan_time || 'N/A') + ' · 共 ' + ((data.summary || {}).total || 0) + ' 个监听端口';
       } catch(e) {
-        document.getElementById('stats').innerHTML = '<div class="loading" style="color:var(--danger)">加载失败</div>';
+        document.getElementById('stats').innerHTML = '<div class="loading" style="color:var(--danger)">' + esc('端口数据加载失败：' + (e.message || e)) + '</div>';
         document.getElementById('scan-info').textContent = '加载失败';
       }
     }
@@ -708,17 +737,15 @@
 
     async function loadNav() {
       try {
-        var resp = await fetch(API_BASE + '/api/nav/config', {credentials: 'same-origin'});
-        var text = await resp.text();
-        var json = JSON.parse(text);
+        var json = await fetchJSON(API_BASE + '/api/nav/config');
         navData = json.data;
         var items = navData.items || [];
         var visibleCount = items.filter(function(i) { return i.visible !== false; }).length;
         document.getElementById('badge-nav').textContent = items.length;
-        document.getElementById('nav-info').textContent = '共 ' + items.length + ' 个标签 · 已显示 ' + visibleCount + ' · 未显示 ' + (items.length - visibleCount);
+        document.getElementById('nav-info').textContent = '共 ' + items.length + ' 个卡片 · 已显示 ' + visibleCount + ' · 未显示 ' + (items.length - visibleCount);
         renderNavTable(items);
       } catch(e) {
-        document.getElementById('nav-visible-tbody').innerHTML = '<tr><td colspan="9" class="empty-cell" style="color:var(--danger)!important">加载失败</td></tr>';
+        document.getElementById('nav-visible-tbody').innerHTML = '<tr><td colspan="9" class="empty-cell" style="color:var(--danger)!important">' + esc('卡片加载失败：' + (e.message || e)) + '</td></tr>';
         document.getElementById('nav-hidden-tbody').innerHTML = '';
         document.getElementById('nav-info').textContent = '加载失败';
       }
@@ -860,16 +887,23 @@
       });
     }
 
-    // ===== 导航标签 =====
+    // ===== 卡片管理 =====
     function renderNavTable(items) {
       items.sort(function(a,b) { return a.port - b.port; });
       var visibleItems = items.filter(function(i) { return i.visible !== false; });
       var hiddenItems = items.filter(function(i) { return i.visible === false; });
       document.getElementById('nav-visible-count').textContent = visibleItems.length;
       document.getElementById('nav-hidden-count').textContent = hiddenItems.length;
-      renderNavGroup(visibleItems, 'nav-visible-tbody', '暂无已显示的标签，在下方"未显示"中打开"显示"开关即可开启');
-      renderNavGroup(hiddenItems, 'nav-hidden-tbody', '暂无未显示的标签');
-      clearBatch();
+      // 重渲染前记下已勾选的 id，渲染后恢复，切换显示开关时不会丢掉批量选择
+      var selected = getSelectedIds();
+      renderNavGroup(visibleItems, 'nav-visible-tbody', '暂无已显示的卡片，在下方"未显示"中打开"显示"开关即可开启');
+      renderNavGroup(hiddenItems, 'nav-hidden-tbody', '暂无未显示的卡片');
+      if (selected.length) {
+        document.querySelectorAll('.row-check').forEach(function(cb) {
+          if (selected.indexOf(cb.value) >= 0) cb.checked = true;
+        });
+      }
+      updateBatchBar();
     }
 
     function navIconHtml(item) {
@@ -892,15 +926,25 @@
           '<td>' + navIconHtml(item) + '</td>' +
           '<td><span class="port-num">:' + item.port + '</span></td>' +
           '<td style="max-width:280px;overflow:hidden;text-overflow:ellipsis"><strong>' + esc(item.name || '') + '</strong>' + (item.remark ? '<br><small style="color:var(--muted)">' + esc(item.remark) + '</small>' : '') + '</td>' +
-          '<td><input type="checkbox" class="switch" ' + (visible?'checked':'') + ' onchange="toggleVisible(\'' + item.id + '\', this.checked)" title="显示/隐藏"></td>' +
+          '<td><input type="checkbox" class="switch" data-id="' + esc(item.id) + '" ' + (visible?'checked':'') + ' onchange="toggleVisible(this.dataset.id, this.checked, this)" title="显示/隐藏"></td>' +
           '<td style="font-variant-numeric:tabular-nums;color:var(--muted)">' + (item.click_count || 0) + '</td>' +
           '<td><span class="badge badge-' + (item.source_type||'unknown') + '">' + (typeLabels[item.source_type]||'-') + '</span></td>' +
           '<td><span class="badge badge-' + (item.status||'normal') + '">' + (statusLabels[item.status]||item.status) + '</span></td>' +
-          '<td><button class="btn btn-sm" onclick="editItem(\'' + item.id + '\')">编辑</button> <button class="btn btn-sm btn-danger" onclick="deleteItem(\'' + item.id + '\',\'' + esc(item.name||'') + '\')">删除</button></td>' +
+          // id / 名称走 data-* 属性，由事件委托读取，避免名称里的引号破坏行内脚本
+          '<td><button class="btn btn-sm" data-act="edit" data-id="' + esc(item.id) + '">编辑</button> <button class="btn btn-sm btn-danger" data-act="del" data-id="' + esc(item.id) + '" data-name="' + esc(item.name||'') + '">删除</button></td>' +
         '</tr>';
       }).join('');
-      clearBatch();
     }
+
+    // 卡片行的「编辑 / 删除」按钮：事件委托，兼容行内 onclick 被引号破坏的情况
+    ['nav-visible-tbody', 'nav-hidden-tbody'].forEach(function(tid) {
+      document.getElementById(tid).addEventListener('click', function(e) {
+        var btn = e.target.closest('button[data-act]');
+        if (!btn) return;
+        if (btn.getAttribute('data-act') === 'edit') editItem(btn.getAttribute('data-id'));
+        else deleteItem(btn.getAttribute('data-id'), btn.getAttribute('data-name') || '');
+      });
+    });
 
     // ===== 批量操作 =====
     function selectAll(checked, tbodyId) {
@@ -944,29 +988,45 @@
       });
     }
 
-    async function batchVisible(visible) {
+    // 逐个请求并统计成功 / 失败数；单个失败不中断其余项
+    async function forEachSelected(fn) {
       var ids = getSelectedIds();
-      if (!ids.length) return;
+      if (!ids.length) return null;
+      var failed = 0;
       for (var i = 0; i < ids.length; i++) {
-        await fetch(API_BASE + '/api/nav/item', {method:'PUT',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({id:ids[i],visible:visible})});
+        try { await fn(ids[i]); } catch (e) { failed++; }
       }
-      showToast('已' + (visible ? '显示' : '隐藏') + ' ' + ids.length + ' 个标签');
+      return {total: ids.length, failed: failed};
+    }
+
+    async function batchVisible(visible) {
+      var r = await forEachSelected(function(id) { return setItemFields(id, {visible: visible}); });
+      if (!r) return;
+      showToast('已' + (visible ? '显示' : '隐藏') + ' ' + (r.total - r.failed) + ' 个卡片' + (r.failed ? '，' + r.failed + ' 个失败' : ''), r.failed ? 'err' : '');
       await loadNav();
     }
 
     async function batchDelete() {
       var ids = getSelectedIds();
       if (!ids.length) return;
-      if (!confirm('确定删除选中的 ' + ids.length + ' 个标签？\n下次扫描到这些端口会重新出现。')) return;
-      for (var i = 0; i < ids.length; i++) {
-        await fetch(API_BASE + '/api/nav/delete', {method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({id:ids[i]})});
-      }
-      showToast('已删除 ' + ids.length + ' 个标签');
+      if (!confirm('确定删除选中的 ' + ids.length + ' 个卡片？\n下次扫描到这些端口会重新出现。')) return;
+      var r = await forEachSelected(async function(id) {
+        var data = await sendJSON(API_BASE + '/api/nav/delete', 'POST', {id: id});
+        if (!data.ok) throw new Error(data.error || '删除失败');
+      });
+      if (!r) return;
+      showToast('已删除 ' + (r.total - r.failed) + ' 个卡片' + (r.failed ? '，' + r.failed + ' 个失败' : ''), r.failed ? 'err' : '');
       await loadNav();
     }
 
-    async function toggleVisible(id, visible) {
-      await fetch(API_BASE + '/api/nav/item', {method:'PUT',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({id:id,visible:visible})});
+    async function toggleVisible(id, visible, box) {
+      try {
+        await setItemFields(id, {visible: visible});
+      } catch (e) {
+        if (box) box.checked = !visible;   // 保存失败时把开关拨回去
+        showToast('切换失败：' + (e.message || e), 'err');
+        return;
+      }
       var item = navData ? navData.items.find(function(i) { return i.id === id; }) : null;
       if (item) { item.visible = visible; renderNavTable(navData.items); }
     }
@@ -1192,7 +1252,7 @@
       renderIconState();
     }
 
-    // 保存弹窗时调用：按需上传 / 重置图标。createNew 为 true 时 id 是刚创建的标签 id
+    // 保存弹窗时调用：按需上传 / 重置图标。createNew 为 true 时 id 是刚创建的卡片 id
     async function submitIconChange(id) {
       var preview = document.getElementById('icon-preview');
       preview.classList.add('saving');
@@ -1237,7 +1297,7 @@
       if (!navData) return;
       var item = navData.items.find(function(i) { return i.id === id; });
       if (!item) return;
-      document.getElementById('modal-title').textContent = '编辑标签';
+      document.getElementById('modal-title').textContent = '编辑卡片';
       document.getElementById('create-fields').style.display = 'none';
       document.getElementById('edit-id').value = item.id;
       document.getElementById('edit-name').value = item.name || '';
@@ -1253,7 +1313,7 @@
     }
 
     function openCreateModal() {
-      document.getElementById('modal-title').textContent = '创建标签';
+      document.getElementById('modal-title').textContent = '创建卡片';
       document.getElementById('create-fields').style.display = 'grid';
       document.getElementById('edit-id').value = '';
       document.getElementById('edit-url').value = '';
@@ -1283,36 +1343,43 @@
       var rawEps = document.getElementById('edit-endpoints').value;
       var endpoints = rawEps.split('\n').map(function(s) { return s.trim(); }).filter(function(s) { return s; });
 
+      var saved = true;
       if (isCreate) {
         var url = document.getElementById('edit-url').value;
         var port = parseInt(document.getElementById('edit-port').value) || 0;
         if (!url) { showToast('请输入访问地址', 'err'); return; }
         if (!port) { showToast('请输入端口', 'err'); return; }
         if (!endpoints.length) endpoints = [url];
-        var resp = await fetch(API_BASE + '/api/nav/create', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          credentials: 'same-origin',
-          body: JSON.stringify({
+        try {
+          var data = await sendJSON(API_BASE + '/api/nav/create', 'POST', {
             name: name,
             url: url,
             port: port,
             remark: document.getElementById('edit-remark').value,
             visible: document.getElementById('edit-visible').checked,
             endpoints: endpoints
-          })
-        });
-        var data = await resp.json().catch(function() { return {}; });
-        if (!data.ok) { showToast('创建失败：' + (data.error || '未知错误'), 'err'); return; }
-        id = data.id;
-        showToast('标签已创建');
+          });
+          if (!data.ok) throw new Error(data.error || '未知错误');
+          id = data.id;
+          showToast('卡片已创建');
+        } catch (e) {
+          saved = false;
+          showToast('创建失败：' + (e.message || e), 'err');
+        }
       } else {
-        var body = {id: id, name: name, remark: document.getElementById('edit-remark').value, visible: document.getElementById('edit-visible').checked, status: 'normal', endpoints: endpoints};
-        await fetch(API_BASE + '/api/nav/item', {method: 'PUT', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify(body)});
-        await fetch(API_BASE + '/api/nav/click-set', {method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify({id: id, count: parseInt(document.getElementById('edit-clicks').value) || 0})});
-        showToast('已保存');
+        try {
+          await setItemFields(id, {name: name, remark: document.getElementById('edit-remark').value, visible: document.getElementById('edit-visible').checked, status: 'normal', endpoints: endpoints});
+          var clickData = await sendJSON(API_BASE + '/api/nav/click-set', 'POST', {id: id, count: parseInt(document.getElementById('edit-clicks').value) || 0});
+          if (!clickData.ok) throw new Error(clickData.error || '点击次数保存失败');
+          showToast('已保存');
+        } catch (e) {
+          saved = false;
+          showToast('保存失败：' + (e.message || e), 'err');
+        }
       }
-      // 先提交标签本身，再处理图标（创建时需要用新标签的 id 上传；裁剪框还开着就先按当前取景生成）
+      // 卡片本身没保存成功就停在弹窗里，避免用户误以为已保存
+      if (!saved) return;
+      // 先提交卡片本身，再处理图标（创建时需要用新卡片的 id 上传；裁剪框还开着就先按当前取景生成）
       if (crop && !(await finalizeCropIfPending())) return;
       if (iconState.file || iconState.reset) await submitIconChange(id);
       closeModal();
@@ -1321,7 +1388,13 @@
 
     async function deleteItem(id, name) {
       if (!confirm('确定删除「' + name + '」？\n下次扫描到该端口会重新出现。')) return;
-      await fetch(API_BASE + '/api/nav/delete', {method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({id:id})});
+      try {
+        var data = await sendJSON(API_BASE + '/api/nav/delete', 'POST', {id: id});
+        if (!data.ok) throw new Error(data.error || '删除失败');
+      } catch (e) {
+        showToast('删除失败：' + (e.message || e), 'err');
+        return;
+      }
       showToast('已删除「' + name + '」');
       loadNav();
     }
@@ -1351,8 +1424,7 @@
     var navUrl = '';
     async function loadNavUrl() {
       try {
-        var resp = await fetch(API_BASE + '/api/health', {credentials: 'same-origin'});
-        var json = await resp.json();
+        var json = await fetchJSON(API_BASE + '/api/health');
         if (json.nav_url) {
           navUrl = json.nav_url;
           document.getElementById('nav-link').href = navUrl;

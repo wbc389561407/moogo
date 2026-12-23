@@ -204,7 +204,7 @@ moogo 的网络请求范围严格限制在**局域网内**：
 
 | 请求目标 | 目的 | 范围 |
 |---------|------|------|
-| `http://<局域网IP>:<端口>/favicon.ico` | 获取导航标签图标 | 仅局域网 IP |
+| `http://<局域网IP>:<端口>/favicon.ico` | 获取卡片图标 | 仅局域网 IP |
 | `https://api.github.com/repos/.../releases/latest` | 检查应用更新（仅版本号比对） | GitHub API（含国内镜像兜底） |
 
 ### 7.2 不涉及的操作
@@ -224,7 +224,7 @@ moogo 的网络请求范围严格限制在**局域网内**：
 
 | 数据 | 路径 | 说明 |
 |------|------|------|
-| 导航配置 | `/vol1/@appdata/moogo/nav_items.json` | 标签配置、分类、排序 |
+| 导航配置 | `/vol1/@appdata/moogo/nav_items.json` | 卡片配置、分类、排序 |
 | 图标文件 | `/vol1/@appdata/moogo/icons/` | favicon 和应用图标缓存 |
 | 采集数据 | `/vol1/@appdata/moogo/scanner_data.json` | 端口扫描结果（root 写入） |
 | 应用日志 | `/vol1/@appdata/moogo/app.log` | 运行日志 |

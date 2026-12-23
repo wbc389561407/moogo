@@ -24,9 +24,9 @@
 
 - 局域网内任何设备直接访问，无需登录飞牛
 - 科技风暗色 UI，卡片式展示
-- 标签数据持久化到 JSON 文件，打开秒加载
+- 卡片数据持久化到 JSON 文件，打开秒加载
 - 后台扫描发现新端口后自动标记"NEW"
-- 新标签点击一次后自动转为正常状态
+- 新发现的卡片点击一次后自动转为正常状态
 - 4 种排序策略：
   - **端口号排序** — 按端口号从小到大
   - **点击次数排序** — 常用的排前面
@@ -38,13 +38,13 @@
 ### 管理页面（飞牛网关）
 
 - 嵌入飞牛桌面，需登录飞牛系统访问
-- **导航标签管理**（主功能）：
+- **卡片管理**（主功能）：
   - 扫描新服务
   - 批量选择 / 批量显示 / 批量隐藏 / 批量删除
-  - 手动创建标签（填 URL + 端口 + 名称，可直接带上自定义图标）
-  - 编辑标签名称、备注、点击次数
-  - 自定义标签图标：选择或拖拽本地图片（PNG / JPG / WEBP / GIF / SVG / ICO，≤512KB），随时恢复自动获取
-  - 控制每个标签是否显示在导航页
+  - 手动创建卡片（填 URL + 端口 + 名称，可直接带上自定义图标）
+  - 编辑卡片名称、备注、点击次数
+  - 自定义卡片图标：选择或拖拽本地图片（PNG / JPG / WEBP / GIF / SVG / ICO，≤512KB），随时恢复自动获取
+  - 控制每张卡片是否显示在导航页
 - **端口检测**：
   - 统计卡片（总端口数 / 对外 / Docker / 飞牛应用 / 系统服务等）
   - 端口表格（协议 / 地址 / 端口 / 进程 / 来源 / 可达性 / Web 链接）
@@ -76,7 +76,7 @@
     ▼                                       ▼
   app (标准库 WSGI)                  public_app (标准库 WSGI)
   ├─ 端口检测（全功能）              ├─ 导航页（只读）
-  ├─ 导航标签管理                    ├─ /api/nav/config
+  ├─ 卡片管理                          ├─ /api/nav/config
   ├─ 飞牛应用列表                    ├─ /api/nav/click
   └─ 管理 API                        └─ 安全入口检查
 ```
@@ -85,7 +85,7 @@
 - **自研微型 WSGI 框架（`wsgi_mini.py`）** — 路由 / 请求 / 响应约 250 行，仅实现本项目用到的能力
 - **Unix Socket WSGI** — 自定义实现，不依赖 wsgiref.simple_server
 - **TCP 多线程** — `ThreadingMixIn` + `WSGIServer`，后台扫描不阻塞前端
-- **JSON 持久化** — 标签数据、排序策略、点击统计存在 `nav_items.json`
+- **JSON 持久化** — 卡片数据、排序策略、点击统计存在 `nav_items.json`
 - **前端独立 HTML** — `admin_page.html` / `nav_page.html`，无构建步骤
 
 ## 文件结构
@@ -100,7 +100,7 @@ moogo/
 │   ├── server.py               # 主服务：WSGI 服务器 + API 路由
 │   ├── wsgi_mini.py            # 零依赖微型 WSGI 框架（路由 / 请求 / 响应）
 │   ├── port_scanner.py         # 端口检测引擎（ss 解析 + 三层识别）
-│   ├── nav_store.py            # 导航标签持久化管理 + 排序逻辑
+│   ├── nav_store.py            # 卡片持久化管理 + 排序逻辑
 │   ├── admin_page.html         # 管理页面（飞牛网关）
 │   ├── nav_page.html           # 公开导航页（9800 端口）
 │   ├── logo.png                # 应用 logo
@@ -124,16 +124,16 @@ moogo/
 
 ### 方式一：飞牛应用中心
 
-1. 将 `moogo-1.3.12.fpk` 文件传到飞牛 NAS
+1. 将 `moogo-1.3.14.fpk` 文件传到飞牛 NAS
 2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
 3. 选择 FPK 文件，按向导配置端口和安全入口
 
 ### 方式二：SSH 命令行
 
 ```bash
-scp moogo-1.3.12.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.14.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.12.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.14.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -141,14 +141,14 @@ sudo appcenter-cli start moogo
 
 | 访问方式 | 地址 | 需要登录 | 说明 |
 |----------|------|----------|------|
-| 飞牛桌面 | 点击「牛达 MooGo」图标 | 是 | 管理页面（端口检测 + 标签管理） |
+| 飞牛桌面 | 点击「牛达 MooGo」图标 | 是 | 管理页面（端口检测 + 卡片管理） |
 | 局域网导航页 | `http://<飞牛IP>:9800/` | 否 | 公开导航页（无安全入口时） |
 | 局域网导航页 | `http://<飞牛IP>:9800/<安全入口>` | 否 | 公开导航页（有安全入口时） |
 
 ### 管理页面操作
 
-1. **导航标签 Tab** → 点击「扫描新服务」自动发现端口
-2. 新发现的标签默认不显示，勾选「显示」开启
+1. **卡片管理 Tab** → 点击「扫描新服务」自动发现端口
+2. 新发现的卡片默认不显示，勾选「显示」开启
 3. 可批量操作、编辑、删除、手动创建
 4. 切换排序策略（端口号 / 点击次数 / 添加顺序 / 自由排序）
 
@@ -157,7 +157,7 @@ sudo appcenter-cli start moogo
 - 打开 `http://<飞牛IP>:9800/` 或 `http://<飞牛IP>:9800/<安全入口>`
 - 点击卡片直接跳转到对应服务
 - 自由排序模式下可拖拽卡片调整位置
-- 新标签点击一次后自动转为正常状态
+- 新发现的卡片点击一次后自动转为正常状态
 
 ## 开发
 
@@ -206,10 +206,10 @@ fnpack build --nosign
 
 ```bash
 # Linux / macOS
-mv moogo.fpk moogo-1.3.12.fpk
+mv moogo.fpk moogo-1.3.14.fpk
 
 # Windows PowerShell
-Rename-Item moogo.fpk moogo-1.3.12.fpk
+Rename-Item moogo.fpk moogo-1.3.14.fpk
 ```
 
 > 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
@@ -225,19 +225,19 @@ Rename-Item moogo.fpk moogo-1.3.12.fpk
 
 ```bash
 # 打 tag 触发自动打包（确保 manifest 中 version 与 tag 一致）
-git tag v1.3.12
-git push origin v1.3.12
+git tag v1.3.14
+git push origin v1.3.14
 ```
 
 ### 安装到飞牛设备
 
 ```bash
 # 传到飞牛设备
-scp moogo-1.3.12.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.14.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
 
 # 安装并启动
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.12.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.14.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -247,7 +247,7 @@ sudo appcenter-cli start moogo
 
 ```
 /vol1/@appdata/moogo/
-├── nav_items.json     # 标签数据 + 排序策略 + 点击统计
+├── nav_items.json     # 卡片数据 + 排序策略 + 点击统计
 ├── icons/             # 下载的应用图标
 ├── app.log            # 日志
 └── app.pid            # PID
