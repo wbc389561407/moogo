@@ -15,6 +15,7 @@ verify_*.py
 test_*.py
 diff_*.py
 final_*.py
+upgrade_test.py
 
 # OS files
 .DS_Store
