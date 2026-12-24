@@ -10,6 +10,7 @@ moogo — access_store.py
         "password_enabled": true,      # 是否要求输入安全密码
         "password_hash": "pbkdf2_sha256$<迭代次数>$<salt>$<digest>",   # 只存哈希，不存明文
         "session_key": "<64 位十六进制>",  # 签名 cookie 用；改密码或「退出所有设备」时更换
+        "secret_path": "mypath",         # 安全入口路径（空字符串 = 不启用）；没有这个键时用安装向导的值
         "updated_at": "..."
     }
 
@@ -24,6 +25,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -43,9 +45,16 @@ LOCK_SECONDS = 300           # 锁定时长（秒）
 SESSION_COOKIE = "moogo_session"   # 安全密码登录状态
 SECRET_COOKIE = "moogo_authed"     # 已通过安全入口（签名值，不可伪造）
 
+# 安全入口路径允许的字符：字母、数字、- _ . ~（均为 URL 中的安全字符，不需要转义）
+SECRET_PATH_RE = re.compile(r"^[A-Za-z0-9._~-]{1,64}$")
+SECRET_PATH_MAX = 64
+# 导航页端口上已被占用的路径，不能用作安全入口
+SECRET_PATH_RESERVED = ("login", "logo.png", ".", "..")
+
 _lock = threading.RLock()
 _settings = None            # 内存缓存；None = 尚未读取
 _config_error = False        # 配置文件读取失败（提示管理员重新保存）
+_env_secret = ""            # 安装向导设置的安全入口路径（配置里没有 secret_path 时使用）
 _failures = {}              # ip -> {"count": n, "first": ts, "locked_until": ts}
 
 
@@ -229,20 +238,50 @@ def is_password_enabled():
     return bool(_load().get("password_enabled"))
 
 
+# ============================================================
+# 安全入口路径（空字符串 = 不启用）
+# 初始值来自安装向导；在管理页保存过后以保存的值为准
+# ============================================================
+
+def get_secret_path():
+    """当前生效的安全入口路径（空字符串 = 未启用）"""
+    data = _load()
+    if "secret_path" in data:
+        return data.get("secret_path") or ""
+    return _env_secret
+
+
+def validate_secret_path(value):
+    """返回错误说明；合法返回 None（空字符串表示关闭安全入口，也合法）"""
+    if not isinstance(value, str):
+        return "安全入口路径格式不正确"
+    if not value:
+        return None
+    if len(value) > SECRET_PATH_MAX or not SECRET_PATH_RE.match(value):
+        return "安全入口路径只能包含字母、数字和 - _ . ~，长度 1–64 位"
+    if value in SECRET_PATH_RESERVED:
+        return "「%s」已被占用，请换一个路径" % value
+    return None
+
+
 def get_state():
-    """供管理页展示；不包含哈希和签名密钥"""
+    """供管理页展示；不包含密码哈希和签名密钥"""
     data = _load()
     return {
         "password_enabled": bool(data.get("password_enabled")),
         "has_password": bool(data.get("password_hash")),
+        "secret_path": get_secret_path(),
         "config_error": _config_error,
         "session_hours": SESSION_TTL // 3600,
     }
 
 
-def configure(password_enabled, new_password=None, logout_all=False):
-    """修改访问设置。new_password 不为 None 时更新密码；logout_all 使所有已登录状态失效。
+def configure(password_enabled=None, new_password=None, logout_all=False, secret_path=None):
+    """修改访问设置。
 
+    password_enabled 为 None 时保持原值；new_password 不为 None 时更新密码；
+    logout_all 使所有已登录状态失效；
+    secret_path 不为 None 时更新安全入口路径（空字符串 = 关闭；不传 = 不修改）。
     返回 (ok, 错误说明或 None)
     """
     new_hash = None
@@ -251,14 +290,27 @@ def configure(password_enabled, new_password=None, logout_all=False):
         if error:
             return False, error
         new_hash = hash_password(new_password)
+    if secret_path is not None:
+        error = validate_secret_path(secret_path)
+        if error:
+            return False, error
     with _lock:
         data = dict(_load())
+        if password_enabled is None:
+            password_enabled = bool(data.get("password_enabled"))
         password_enabled = bool(password_enabled)
         if password_enabled and not new_hash and not data.get("password_hash"):
             return False, "请先设置安全密码"
         data["password_enabled"] = password_enabled
         if new_hash:
             data["password_hash"] = new_hash
+        # 路径确实变了才更换签名密钥；没有变化时也要写回，表示「管理页保存过」
+        secret_changed = secret_path is not None and secret_path != get_secret_path()
+        if secret_path is not None:
+            data["secret_path"] = secret_path
+        if secret_changed:
+            # 旧的安全入口凭证和登录状态全部失效，旧链接随之作废
+            data["session_key"] = secrets.token_hex(32)
         # 改密码、退出所有设备、首次启用（生成密钥）→ 更换签名密钥，旧 cookie 全部失效
         if new_hash or logout_all or not data.get("session_key"):
             data["session_key"] = secrets.token_hex(32)
@@ -270,11 +322,14 @@ def configure(password_enabled, new_password=None, logout_all=False):
         return True, None
 
 
-def init_from_env(raw_password):
-    """启动时调用：安装向导里设置的安全密码（必填项）在首次运行时写入。
+def init_from_env(raw_password, raw_secret=""):
+    """启动时调用：安装向导里设置的安全密码（必填项）在首次运行时写入；
+    安装向导里设置的安全入口路径作为初始值。
 
     已有配置（用户在管理页保存过）时以管理页为准，忽略向导的值。
     """
+    global _env_secret
+    _env_secret = (raw_secret or "").strip().strip("/") if isinstance(raw_secret, str) else ""
     if not raw_password:
         return
     with _lock:

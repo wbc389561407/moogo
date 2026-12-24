@@ -291,6 +291,14 @@
     .sec-sub { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.6; }
     .sec-status { margin-top: 16px; font-size: 12px; color: var(--muted); line-height: 1.9; }
     .sec-status b { color: var(--text); font-weight: 600; }
+    .sec-card-gap { margin-top: 16px; }
+    .secret-input-row { display: flex; gap: 8px; }
+    .secret-input-row input { flex: 1; min-width: 0; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+    .secret-url {
+      padding: 9px 12px; border: 1px solid var(--border-light); border-radius: var(--r-sm); background: var(--border-light);
+      font-size: 13px; color: var(--text); word-break: break-all; line-height: 1.6;
+      font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+    }
 
     /* ===== 弹窗内的图标编辑 ===== */
     .icon-edit { display: flex; align-items: center; gap: 16px; padding: 14px; margin-bottom: 18px; background: var(--border-light); border-radius: var(--r); border: 1px dashed var(--border); }
@@ -579,7 +587,7 @@
       <div class="page-head">
         <div>
           <div class="page-title">访问安全</div>
-          <div class="page-desc">控制通过导航页端口打开导航页时是否需要输入安全密码</div>
+          <div class="page-desc">设置打开导航页时的安全密码与安全入口</div>
         </div>
       </div>
       <div class="sec-card">
@@ -602,6 +610,32 @@
           <button class="btn" onclick="logoutAll()" id="sec-logout">退出所有已登录设备</button>
         </div>
         <div class="sec-status" id="sec-status">加载中...</div>
+      </div>
+      <div class="sec-card sec-card-gap">
+        <div class="sec-row">
+          <div>
+            <div class="sec-title">安全入口路径</div>
+            <div class="sec-sub">启用后，需访问 http://IP:端口/入口路径 才能打开导航页；留空表示不启用，可直接打开导航页</div>
+          </div>
+        </div>
+        <div class="form-grid" style="margin-top:16px">
+          <div class="field full">
+            <label>入口路径</label>
+            <div class="secret-input-row">
+              <input id="sec-secret" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="留空表示不启用">
+              <button class="btn" type="button" onclick="randomSecret()" id="sec-random">随机生成</button>
+            </div>
+            <small id="sec-secret-hint">只能包含字母、数字和 - _ . ~，长度 1–64 位；修改后保存即生效</small>
+          </div>
+          <div class="field full">
+            <label>导航页地址</label>
+            <div class="secret-url" id="sec-nav-url">加载中...</div>
+          </div>
+        </div>
+        <div class="page-actions" style="margin-top:18px; justify-content:flex-start">
+          <button class="btn btn-primary" onclick="saveSecret()" id="sec-secret-save">保存</button>
+          <button class="btn" type="button" onclick="copyNavUrl()" id="sec-copy" style="display:none">复制地址</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1690,9 +1724,76 @@
       document.getElementById('sec-logout').style.display = s.has_password ? '' : 'none';
       document.getElementById('sec-status').innerHTML =
         '当前状态：<b>' + (s.password_enabled ? '需要安全密码' : '允许直接访问') + '</b>' +
-        '<br>安全入口：<b>' + (s.secret_enabled ? '已配置' : '未配置') + '</b>' +
-        (s.secret_enabled ? '（两项同时开启时，需先访问安全入口，再输入安全密码）' : '') +
+        (s.password_enabled && s.secret_enabled ? '<br>两项同时启用时，需先访问安全入口，再输入安全密码' : '') +
         (s.config_error ? '<br><span style="color:var(--danger)">访问设置文件读取失败，请重新保存</span>' : '');
+      renderSecret();
+    }
+
+    function renderSecret() {
+      var s = accessState;
+      var input = document.getElementById('sec-secret');
+      if (document.activeElement !== input) input.value = s.secret_path || '';
+      document.getElementById('sec-nav-url').textContent = s.nav_url || '';
+      document.getElementById('sec-copy').style.display = s.secret_enabled ? '' : 'none';
+    }
+
+    function randomSecret() {
+      // 在浏览器本地生成 12 位随机路径（字母和数字），点击「保存」后生效
+      var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+      var bytes = new Uint8Array(12);
+      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+      else for (var i = 0; i < 12; i++) bytes[i] = Math.floor(Math.random() * 256);
+      var out = '';
+      for (var j = 0; j < 12; j++) out += chars.charAt(bytes[j] % chars.length);
+      var input = document.getElementById('sec-secret');
+      input.value = out;
+      input.focus();
+      document.getElementById('sec-secret-hint').textContent = '已生成随机路径，点击「保存」后生效，旧链接立即失效';
+    }
+
+    function copyNavUrl() {
+      var text = accessState && accessState.nav_url;
+      if (!text) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function() { showToast('已复制'); }, function() { showToast('复制失败，请手动选择地址复制', 'err'); });
+      } else {
+        showToast('当前浏览器不支持自动复制，请手动选择地址复制', 'err');
+      }
+    }
+
+    async function saveSecret() {
+      var secret = document.getElementById('sec-secret').value.trim();
+      // 上次加载时的路径可能是旧版本在向导里填的任意字符，统一去掉首尾空白后再比较
+      var oldSecret = (accessState && accessState.secret_path || '').trim();
+      if (secret === oldSecret) {
+        showToast('安全入口路径没有变化');
+        return;
+      }
+      var msg;
+      if (secret === '') {
+        msg = '关闭安全入口后，局域网内的任何设备都可以直接打开导航页';
+        msg += (accessState && accessState.password_enabled) ? '（仍需输入安全密码）' : '';
+        msg += '。\n\n确定关闭吗？';
+      } else if (oldSecret !== '') {
+        msg = '修改后旧链接立即失效，所有设备（包括已输入安全密码的设备）都需要用新地址重新访问。\n\n确定修改吗？';
+      } else {
+        msg = '启用后需访问 http://IP:端口/' + secret + ' 才能打开导航页。\n\n确定启用吗？';
+      }
+      if (!confirm(msg)) return;
+      var btn = document.getElementById('sec-secret-save');
+      btn.disabled = true;
+      try {
+        var data = await sendJSON(API_BASE + '/api/access', 'POST', {secret_path: secret});
+        if (!data.ok) throw new Error(data.error || '保存失败');
+        accessState = data;
+        renderAccess();
+        document.getElementById('sec-secret-hint').textContent = '只能包含字母、数字和 - _ . ~，长度 1–64 位；修改后保存即生效';
+        showToast(secret ? '已保存，安全入口已更新' : '已关闭安全入口');
+      } catch (e) {
+        showToast(e.message || '保存失败', 'err');
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     async function saveAccess() {

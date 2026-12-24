@@ -33,15 +33,17 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.19"
+APP_VERSION = "1.3.20"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
 APP_DIR = os.environ.get("APP_DIR", os.path.dirname(os.path.abspath(__file__)))
 # 独立 TCP 端口（局域网直接访问，不需要登录飞牛）
 DIRECT_PORT = int(os.environ.get("NASNAV_PORT", "9800"))
-# 安全入口路径（留空则不启用安全入口）
-SECRET_PATH = os.environ.get("NASNAV_SECRET", "").strip().strip("/")
+# 安全入口路径的初始值（来自安装向导；留空则不启用）
+# 运行期间以 access_settings.json 中保存的值为准，可在管理页「访问安全」中修改
+ENV_SECRET_PATH = os.environ.get("NASNAV_SECRET", "").strip().strip("/")
+ENV_PASSWORD = os.environ.get("NASNAV_PASSWORD", "")
 
 # 网关侧路由前缀（与 app/ui/config 中的 gatewayPrefix / url 一致）
 GW = "/app/moogo"
@@ -63,8 +65,9 @@ def _get_nav_url():
     """拼接导航页完整 URL：局域网 IP + 端口 + 安全入口"""
     ip = _get_lan_ip()
     port = DIRECT_PORT
-    if SECRET_PATH:
-        return f"http://{ip}:{port}/{SECRET_PATH}"
+    secret = access_store.get_secret_path()
+    if secret:
+        return f"http://{ip}:{port}/{secret}"
     return f"http://{ip}:{port}/"
 
 
@@ -95,15 +98,17 @@ BOOT_PASSWORD_FILE = os.path.join(CONFIG_DIR, ".access_boot")
 
 
 def _init_access_settings():
+    raw_password = ENV_PASSWORD
     try:
-        if not os.path.exists(BOOT_PASSWORD_FILE):
-            return
-        with open(BOOT_PASSWORD_FILE, "rb") as f:
-            raw = f.read(4096)
-        os.remove(BOOT_PASSWORD_FILE)
-        access_store.init_from_env(base64.b64decode(raw.strip()).decode("utf-8"))
+        if os.path.exists(BOOT_PASSWORD_FILE):
+            with open(BOOT_PASSWORD_FILE, "rb") as f:
+                raw = f.read(4096)
+            os.remove(BOOT_PASSWORD_FILE)
+            raw_password = base64.b64decode(raw.strip()).decode("utf-8")
     except Exception as e:
         print(f"[WARN] read boot password file failed: {e}", file=sys.stderr)
+    # 安全入口路径：配置里保存过就用保存值，否则用安装向导的值
+    access_store.init_from_env(raw_password, ENV_SECRET_PATH)
 
 
 _init_access_settings()
@@ -554,7 +559,8 @@ def api_health(req):
 
 def _access_state():
     state = access_store.get_state()
-    state["secret_enabled"] = bool(SECRET_PATH)
+    state["secret_enabled"] = bool(state["secret_path"])
+    state["nav_url"] = _get_nav_url()
     return state
 
 
@@ -564,8 +570,9 @@ def _access_state():
 def api_access(req):
     """读取 / 修改导航页访问设置（不返回密码哈希）。
 
-    POST: password_enabled 是否需要安全密码；password 为新密码（留空表示不修改）；
-          logout_all 使所有已登录状态失效
+    POST: password_enabled 是否需要安全密码（不传 = 不修改）；password 为新密码（留空表示不修改）；
+          logout_all 使所有已登录状态失效；
+          secret_path 为新的安全入口路径（空字符串 = 关闭；不传 = 不修改），保存后立即生效
     """
     if req.method == "GET":
         return Response.json({"ok": True, **_access_state()})
@@ -575,10 +582,21 @@ def api_access(req):
     new_password = body.get("password")
     if new_password is not None and not isinstance(new_password, str):
         return Response.json({"ok": False, "error": "安全密码格式不正确"})
+    password_enabled = body.get("password_enabled")
+    if password_enabled is not None and not isinstance(password_enabled, bool):
+        return Response.json({"ok": False, "error": "安全密码开关格式不正确"})
+    secret_path = body.get("secret_path")
+    if secret_path is not None and not isinstance(secret_path, str):
+        return Response.json({"ok": False, "error": "安全入口路径格式不正确"})
+    logout_all = bool(body.get("logout_all"))
+    if (password_enabled is None and new_password is None and not logout_all
+            and secret_path is None):
+        return Response.json({"ok": False, "error": "没有要修改的内容"})
     ok, error = access_store.configure(
-        bool(body.get("password_enabled")),
+        password_enabled,
         new_password or None,
-        bool(body.get("logout_all")),
+        logout_all,
+        secret_path.strip() if secret_path is not None else None,
     )
     if not ok:
         return Response.json({"ok": False, "error": error})
@@ -739,12 +757,14 @@ def check_lan_only(req):
 
 @public_app.before_request
 def check_secret(req):
-    """安全入口：配置了 SECRET_PATH 后，只有访问安全入口路径才能打开导航页。
+    """安全入口：启用了安全入口后，只有访问安全入口路径才能打开导航页。
     有 cookie 时 API 请求放行，但页面入口仍需走安全入口路径。
     cookie 为签名值（密钥存在 access_settings.json），无法伪造。
+    路径每次请求都从配置读取，所以在管理页修改后立即生效。
     """
-    if not SECRET_PATH:
-        return None  # 未配置安全入口，全部放行
+    secret = access_store.get_secret_path()
+    if not secret:
+        return None  # 未启用安全入口，全部放行
 
     path = req.path.strip("/")
 
@@ -755,7 +775,7 @@ def check_secret(req):
     passed_secret = access_store.verify_token(req.cookies.get(access_store.SECRET_COOKIE), "secret")
 
     # 访问安全入口路径 → 返回导航页 + 设 cookie（24 小时）
-    if path == SECRET_PATH:
+    if path == secret:
         if access_store.is_password_enabled() and not _has_valid_session(req):
             # 安全入口与安全密码同时开启：先去登录页，登录后回到安全入口
             resp = _redirect("/login")
@@ -824,8 +844,9 @@ def check_password(req):
 
 def _login_redirect_target(req):
     """登录后的跳转目标：已通过安全入口时回到安全入口，否则回首页"""
-    if SECRET_PATH and access_store.verify_token(req.cookies.get(access_store.SECRET_COOKIE), "secret"):
-        return "/" + SECRET_PATH
+    secret = access_store.get_secret_path()
+    if secret and access_store.verify_token(req.cookies.get(access_store.SECRET_COOKIE), "secret"):
+        return "/" + secret
     return "/"
 
 
