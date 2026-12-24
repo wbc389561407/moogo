@@ -18,13 +18,36 @@
     "stepTitle": "安全设置",
     "items": [
       {
-        "type": "text",
-        "field": "wizard_secret",
-        "label": "安全入口路径"
+        "type": "password",
+        "field": "wizard_passwd",
+        "label": "安全密码",
+        "rules": [
+          {
+            "required": true,
+            "message": "必须设置安全密码，至少 4 位"
+          },
+          {
+            "min": 4,
+            "message": "安全密码至少 4 位"
+          },
+          {
+            "max": 64,
+            "message": "安全密码最多 64 位"
+          }
+        ]
       },
       {
         "type": "tips",
-        "helpText": "留空则直接访问首页。填写后需访问 http://IP:端口/安全入口 才能打开导航页"
+        "helpText": "必须设置。打开导航页（http://飞牛IP:端口）时需要输入此密码，同一设备输入一次后 24 小时内免输。安装后可在管理页的「访问安全」中修改，或关闭密码改为允许直接访问。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_secret",
+        "label": "安全入口路径（可选）"
+      },
+      {
+        "type": "tips",
+        "helpText": "与安全密码相互独立。留空则直接打开导航页；填写后需访问 http://IP:端口/安全入口 才能打开导航页。两项同时设置时，需先访问安全入口，再输入安全密码。"
       }
     ]
   }

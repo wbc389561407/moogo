@@ -181,8 +181,19 @@ if not (ip.is_private or ip.is_loopback or ip.is_link_local):
 
 - 未配置安全入口：正常放行
 - 配置安全入口后：必须访问 `/安全入口路径` 才能打开导航页，其他路径返回 `"are you ok ?"`（不泄露任何应用信息）
+- 通过安全入口后下发的 cookie 为**签名值**（HMAC-SHA256，密钥保存在 `access_settings.json`），无法自行伪造；有效期 24 小时
 
-### 6.4 管理接口鉴权
+### 6.4 安全密码（安装时必设，可关闭）
+
+导航页可要求输入安全密码（`access_store.py`）：
+
+- **存储**：只保存加盐 PBKDF2-SHA256 哈希（120000 次迭代），不保存明文；设置文件权限 `0600`，且不会出现在任何导航数据接口中
+- **登录状态**：签名 cookie（`HttpOnly` + `SameSite=Lax`，24 小时）；修改密码或点「退出所有已登录设备」后，签名密钥更换，所有登录状态立即失效
+- **防猜解**：同一 IP 连续输错 5 次锁定 5 分钟；密码比对使用恒定时间比较
+- **与安全入口叠加**：两项同时开启时，必须先通过安全入口再输入密码
+- **传输**：导航页为明文 HTTP，密码在局域网内明文传输（与飞牛网页的局域网访问一致），请勿在公网暴露该端口
+
+### 6.5 管理接口鉴权
 
 通过飞牛统一网关访问的管理接口（`/app/moogo/api/nav/*`）需要管理员权限：
 
@@ -192,7 +203,7 @@ def gw_nav_scan():
     ...
 ```
 
-导航页公开端口（9800）的管理操作受 cookie 鉴权保护，未通过安全入口获取 cookie 的请求被拒绝。
+导航页公开端口（9800）的管理操作受 cookie 鉴权保护，未通过安全入口获取 cookie 的请求被拒绝；访问设置（`/app/moogo/api/access`）只在网关侧提供，公开端口无法访问。
 
 ---
 
@@ -227,6 +238,7 @@ moogo 的网络请求范围严格限制在**局域网内**：
 | 导航配置 | `/vol1/@appdata/moogo/nav_items.json` | 卡片配置、分类、排序 |
 | 图标文件 | `/vol1/@appdata/moogo/icons/` | favicon 和应用图标缓存 |
 | 采集数据 | `/vol1/@appdata/moogo/scanner_data.json` | 端口扫描结果（root 写入） |
+| 访问设置 | `/vol1/@appdata/moogo/access_settings.json` | 安全密码哈希、登录签名密钥（不含明文） |
 | 应用日志 | `/vol1/@appdata/moogo/app.log` | 运行日志 |
 | 应用代码 | `/vol1/@appcenter/moogo/` | 应用安装目录（只读） |
 

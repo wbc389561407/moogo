@@ -33,6 +33,10 @@ GATEWAY_PREFIX="/app/moogo"
 NASNAV_PORT="${wizard_port:-${NASNAV_PORT:-9800}}"
 # 安全入口路径（向导优先，留空则不启用）
 NASNAV_SECRET="${wizard_secret:-${NASNAV_SECRET:-}}"
+# 安全密码（安装向导必填项；用户在管理页「访问安全」保存过后以管理页为准）
+NASNAV_PASSWORD="${wizard_passwd:-}"
+# 传递安全密码用的一次性文件（server.py 读取后删除）
+BOOT_PASSWORD_FILE="${TRIM_PKGVAR}/.access_boot"
 
 # 页面服务运行用户（与 config/privilege 中的 username 一致）
 APP_USER="moogo"
@@ -117,6 +121,18 @@ start_app() {
   chown -R "$APP_USER:$APP_USER" "${TRIM_PKGVAR}" 2>/dev/null || true
   # 确保 Socket 目录可写（app.sock 在 APP_DIR 下）
   chown "$APP_USER:$APP_USER" "${APP_DIR}" 2>/dev/null || true
+
+  # ----------------------------------------------------------
+  # 1b. 传递安装向导设置的安全密码
+  # ----------------------------------------------------------
+  # 不放进 su -c 的命令行（那样会出现在 ps 里被本机其他用户看到），
+  # 而是写入仅 moogo 用户可读的一次性文件，server.py 启动读取后立即删除
+  rm -f "$BOOT_PASSWORD_FILE"
+  if [ -n "$NASNAV_PASSWORD" ]; then
+    printf '%s' "$NASNAV_PASSWORD" | base64 | tr -d '\n' > "$BOOT_PASSWORD_FILE"
+    chmod 600 "$BOOT_PASSWORD_FILE" 2>/dev/null || true
+    chown "$APP_USER:$APP_USER" "$BOOT_PASSWORD_FILE" 2>/dev/null || true
+  fi
 
   # ----------------------------------------------------------
   # 2. 启动特权采集辅助进程（以 root 运行）

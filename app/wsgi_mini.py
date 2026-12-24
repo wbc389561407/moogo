@@ -143,13 +143,21 @@ class Response:
         self._headers = [[k, v] for k, v in self._headers if k.lower() != name.lower()]
         self._headers.append([name, value])
 
-    def set_cookie(self, key, value, max_age=None, path="/"):
-        """追加 Set-Cookie（同名多次调用会设置多个 Cookie）"""
+    def set_cookie(self, key, value, max_age=None, path="/", http_only=False, same_site=None):
+        """追加 Set-Cookie（同名多次调用会设置多个 Cookie）
+
+        max_age=0 表示让浏览器立即删除该 Cookie。
+        http_only=True 后脚本不可读取；same_site 取 "Lax" / "Strict" / "None"。
+        """
         parts = ["%s=%s" % (key, value), "Path=%s" % path]
         if max_age is not None:
             parts.append("Max-Age=%d" % int(max_age))
             # 兼容不支持 Max-Age 的旧浏览器
             parts.append("Expires=" + formatdate(time.time() + int(max_age), usegmt=True))
+        if same_site:
+            parts.append("SameSite=%s" % same_site)
+        if http_only:
+            parts.append("HttpOnly")
         self._cookies.append("; ".join(parts))
 
     def __call__(self, start_response):

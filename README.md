@@ -34,6 +34,7 @@
   - **自由排序** — 拖拽卡片自定义位置
 - 图标自动获取：飞牛应用图标 + favicon 下载
 - 安全入口保护（可选）
+- 安全密码保护（安装时必须设置，可在管理页关闭）
 
 ### 管理页面（飞牛网关）
 
@@ -53,6 +54,15 @@
   - 飞牛应用中心安装的应用
   - Docker 容器列表
 
+### 安全密码
+
+安装向导中**必须设置**安全密码（4–64 位）。开启后，打开导航页会先进入密码页，输入正确后进入导航页；同一设备 24 小时内免输。
+
+- **安装后修改或关闭**：管理页 → 「访问安全」，可以修改密码、退出所有已登录设备，或关闭「需要安全密码」改为允许直接访问
+- **已登录的设备**：导航页右上角的锁形按钮可立即锁定，重新打开需再次输入密码
+- **防猜解**：同一设备连续输错 5 次，锁定 5 分钟
+- **从旧版本升级**：默认仍是允许直接访问，需要时在管理页开启（开启前先填写密码）
+
 ### 安全入口
 
 安装时可配置安全入口路径：
@@ -60,9 +70,11 @@
 - **留空** — 直接访问 `http://IP:端口/` 打开导航页
 - **填写（如 `mypath`）** — `http://IP:端口/` 返回 `are you ok ?`，只有 `http://IP:端口/mypath` 才能打开导航页（设 24h cookie，API 请求放行）
 
+安全入口与安全密码相互独立，也可以同时开启：此时需先访问安全入口，再输入安全密码。
+
 ### 安装/卸载向导
 
-- **安装向导**：配置导航页端口 + 安全入口路径
+- **安装向导**：配置导航页端口 + 安全密码（必填）+ 安全入口路径（可选）
 - **卸载向导**：选择是否清除导航配置数据（默认保留，重装恢复）
 
 ## 技术架构
@@ -78,7 +90,7 @@
   ├─ 端口检测（全功能）              ├─ 导航页（只读）
   ├─ 卡片管理                          ├─ /api/nav/config
   ├─ 飞牛应用列表                    ├─ /api/nav/click
-  └─ 管理 API                        └─ 安全入口检查
+  └─ 管理 API                        └─ 安全入口检查 + 安全密码检查
 ```
 
 - **Python 3 标准库，零第三方依赖** — 使用飞牛系统自带 Python 3.11，启动时不需要 pip 安装任何包，无外网也能启动
@@ -101,8 +113,10 @@ moogo/
 │   ├── wsgi_mini.py            # 零依赖微型 WSGI 框架（路由 / 请求 / 响应）
 │   ├── port_scanner.py         # 端口检测引擎（ss 解析 + 三层识别）
 │   ├── nav_store.py            # 卡片持久化管理 + 排序逻辑
+│   ├── access_store.py         # 导航页安全密码：设置存储、登录会话、失败限速
 │   ├── admin_page.html         # 管理页面（飞牛网关）
 │   ├── nav_page.html           # 公开导航页（9800 端口）
+│   ├── login_page.html         # 安全密码输入页（9800 端口）
 │   ├── logo.png                # 应用 logo
 │   └── ui/
 │       ├── config              # 桌面入口配置
@@ -114,7 +128,7 @@ moogo/
 │   ├── uninstall_init/callback # 卸载前/后
 │   └── config_init/callback    # 配置前/后
 ├── wizard/
-│   ├── install                 # 安装向导（端口 + 安全入口）
+│   ├── install                 # 安装向导（端口 + 安全密码 + 安全入口）
 │   └── uninstall               # 卸载向导（是否清除数据）
 ├── ICON.PNG                    # 64x64 应用图标
 └── ICON_256.PNG                # 256x256 应用图标
@@ -124,16 +138,16 @@ moogo/
 
 ### 方式一：飞牛应用中心
 
-1. 将 `moogo-1.3.14.fpk` 文件传到飞牛 NAS
+1. 将 `moogo-1.3.16.fpk` 文件传到飞牛 NAS
 2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
-3. 选择 FPK 文件，按向导配置端口和安全入口
+3. 选择 FPK 文件，按向导设置安全密码（必填），并配置端口和安全入口
 
 ### 方式二：SSH 命令行
 
 ```bash
-scp moogo-1.3.14.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.16.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.14.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.16.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -142,8 +156,10 @@ sudo appcenter-cli start moogo
 | 访问方式 | 地址 | 需要登录 | 说明 |
 |----------|------|----------|------|
 | 飞牛桌面 | 点击「牛达 MooGo」图标 | 是 | 管理页面（端口检测 + 卡片管理） |
-| 局域网导航页 | `http://<飞牛IP>:9800/` | 否 | 公开导航页（无安全入口时） |
-| 局域网导航页 | `http://<飞牛IP>:9800/<安全入口>` | 否 | 公开导航页（有安全入口时） |
+| 局域网导航页 | `http://<飞牛IP>:9800/` | 安全密码（开启时） | 公开导航页（无安全入口时），需先输入安全密码 |
+| 局域网导航页 | `http://<飞牛IP>:9800/<安全入口>` | 安全密码（开启时） | 公开导航页（有安全入口时） |
+
+安全密码关闭时无需任何验证即可打开。
 
 ### 管理页面操作
 
@@ -206,10 +222,10 @@ fnpack build --nosign
 
 ```bash
 # Linux / macOS
-mv moogo.fpk moogo-1.3.14.fpk
+mv moogo.fpk moogo-1.3.16.fpk
 
 # Windows PowerShell
-Rename-Item moogo.fpk moogo-1.3.14.fpk
+Rename-Item moogo.fpk moogo-1.3.16.fpk
 ```
 
 > 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
@@ -225,30 +241,31 @@ Rename-Item moogo.fpk moogo-1.3.14.fpk
 
 ```bash
 # 打 tag 触发自动打包（确保 manifest 中 version 与 tag 一致）
-git tag v1.3.14
-git push origin v1.3.14
+git tag v1.3.16
+git push origin v1.3.16
 ```
 
 ### 安装到飞牛设备
 
 ```bash
 # 传到飞牛设备
-scp moogo-1.3.14.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.16.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
 
 # 安装并启动
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.14.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.16.fpk
 sudo appcenter-cli start moogo
 ```
 
-也可以通过飞牛桌面操作：应用中心 → 右上角「手动安装」→ 选择 FPK 文件 → 按向导配置端口和安全入口。
+也可以通过飞牛桌面操作：应用中心 → 右上角「手动安装」→ 选择 FPK 文件 → 设置安全密码，并按向导配置端口和安全入口。
 
 ### 持久化数据
 
 ```
 /vol1/@appdata/moogo/
-├── nav_items.json     # 卡片数据 + 排序策略 + 点击统计
-├── icons/             # 下载的应用图标
+├── nav_items.json          # 卡片数据 + 排序策略 + 点击统计
+├── access_settings.json    # 安全密码（仅存哈希）与登录签名密钥
+├── icons/                  # 下载的应用图标
 ├── app.log            # 日志
 └── app.pid            # PID
 ```

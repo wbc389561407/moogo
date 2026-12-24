@@ -6,7 +6,7 @@
 
 两个入口：
   1. Unix Socket（飞牛统一网关）→ app       管理页面 + 端口检测 + 全部管理 API（需飞牛管理员登录）
-  2. TCP 端口（局域网直连）      → public_app 导航页 + 只读/排序 API（可选安全入口）
+  2. TCP 端口（局域网直连）      → public_app 导航页 + 只读/排序 API（可选安全入口 + 可选安全密码）
 
 仅依赖 Python 标准库：路由 / 请求 / 响应由同目录的 wsgi_mini.py 提供，不需要 pip 安装任何第三方包。
 """
@@ -15,23 +15,25 @@ import os
 import sys
 import time
 import json
+import base64
 import socket
 import ipaddress
 import threading
 from functools import wraps
 from socketserver import ThreadingMixIn, UnixStreamServer
 
-# 端口检测引擎 + 导航持久化 + 微型 WSGI 框架
+# 端口检测引擎 + 导航持久化 + 访问密码 + 微型 WSGI 框架
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import port_scanner
 import nav_store
+import access_store
 from wsgi_mini import App, Response
 
 # ============================================================
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.14"
+APP_VERSION = "1.3.16"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -86,6 +88,25 @@ def _config_dir():
     return APP_DIR
 
 CONFIG_DIR = _config_dir()
+
+# 安装向导设置的安全密码：cmd/main 以一次性文件传入（避免出现在进程命令行里），
+# 这里读取后立即删除，并写入 access_settings.json（已有配置时以管理页为准）
+BOOT_PASSWORD_FILE = os.path.join(CONFIG_DIR, ".access_boot")
+
+
+def _init_access_settings():
+    try:
+        if not os.path.exists(BOOT_PASSWORD_FILE):
+            return
+        with open(BOOT_PASSWORD_FILE, "rb") as f:
+            raw = f.read(4096)
+        os.remove(BOOT_PASSWORD_FILE)
+        access_store.init_from_env(base64.b64decode(raw.strip()).decode("utf-8"))
+    except Exception as e:
+        print(f"[WARN] read boot password file failed: {e}", file=sys.stderr)
+
+
+_init_access_settings()
 
 
 def _read_html(filename):
@@ -476,7 +497,43 @@ def api_health(req):
         "socket": SOCKET_PATH,
         "config_dir": CONFIG_DIR,
         "nav_url": _get_nav_url(),
+        "password_protected": access_store.is_password_enabled(),
     })
+
+
+# ---------- 访问安全设置（仅网关侧，要求管理员）----------
+
+def _access_state():
+    state = access_store.get_state()
+    state["secret_enabled"] = bool(SECRET_PATH)
+    return state
+
+
+# wsgi_mini 同一路由只保留最后一次注册，GET 与 POST 需写在同一个视图里
+@app.route(GW + "/api/access", methods=["GET", "POST"])
+@require_admin
+def api_access(req):
+    """读取 / 修改导航页访问设置（不返回密码哈希）。
+
+    POST: password_enabled 是否需要安全密码；password 为新密码（留空表示不修改）；
+          logout_all 使所有已登录状态失效
+    """
+    if req.method == "GET":
+        return Response.json({"ok": True, **_access_state()})
+    body = req.get_json(silent=True)
+    if not isinstance(body, dict):
+        return Response.json({"ok": False, "error": "invalid body"}, 400)
+    new_password = body.get("password")
+    if new_password is not None and not isinstance(new_password, str):
+        return Response.json({"ok": False, "error": "安全密码格式不正确"})
+    ok, error = access_store.configure(
+        bool(body.get("password_enabled")),
+        new_password or None,
+        bool(body.get("logout_all")),
+    )
+    if not ok:
+        return Response.json({"ok": False, "error": error})
+    return Response.json({"ok": True, **_access_state()})
 
 
 @app.route(GW + "/api/me")
@@ -635,6 +692,7 @@ def check_lan_only(req):
 def check_secret(req):
     """安全入口：配置了 SECRET_PATH 后，只有访问安全入口路径才能打开导航页。
     有 cookie 时 API 请求放行，但页面入口仍需走安全入口路径。
+    cookie 为签名值（密钥存在 access_settings.json），无法伪造。
     """
     if not SECRET_PATH:
         return None  # 未配置安全入口，全部放行
@@ -645,18 +703,26 @@ def check_secret(req):
     if path == "logo.png":
         return None
 
+    passed_secret = access_store.verify_token(req.cookies.get(access_store.SECRET_COOKIE), "secret")
+
     # 访问安全入口路径 → 返回导航页 + 设 cookie（24 小时）
     if path == SECRET_PATH:
-        try:
-            resp = _read_html("nav_page.html")
-        except Exception:
-            return Response("Error", 500)
-        resp.set_cookie("moogo_authed", "1", max_age=86400)
+        if access_store.is_password_enabled() and not _has_valid_session(req):
+            # 安全入口与安全密码同时开启：先去登录页，登录后回到安全入口
+            resp = _redirect("/login")
+        else:
+            try:
+                resp = _read_html("nav_page.html")
+            except Exception:
+                return Response("Error", 500)
+        resp.set_cookie(access_store.SECRET_COOKIE, access_store.issue_token("secret"),
+                        max_age=86400, http_only=True, same_site="Lax")
         return resp
 
-    # 有 cookie → API 请求放行
-    if req.cookies.get("moogo_authed") == "1":
-        if path.startswith("api/"):
+    # 有 cookie → API 请求放行；启用了安全密码时登录页也放行
+    # （访问安全入口后会跳转到登录页，这里不能拦截）
+    if passed_secret:
+        if path.startswith("api/") or (path == "login" and access_store.is_password_enabled()):
             return None
         # 有 cookie 但访问的不是安全入口路径也不是 API → are you ok ?
         return Response("are you ok ?")
@@ -667,6 +733,101 @@ def check_secret(req):
 
     # 其他所有请求 → are you ok ?
     return Response("are you ok ?")
+
+
+def _redirect(location):
+    resp = Response("", 302)
+    resp.set_header("Location", location)
+    return resp
+
+
+def _has_valid_session(req):
+    """是否已通过安全密码登录"""
+    return access_store.verify_token(req.cookies.get(access_store.SESSION_COOKIE))
+
+
+@public_app.before_request
+def check_password(req):
+    """安全密码：启用后，导航页和接口都需要登录状态（签名 cookie，24 小时）。
+
+    登录页、登录接口、状态接口可访问；未登录时页面请求跳转登录页，接口返回 403。
+    安全入口的检查在前一个钩子里完成，这里不改变其行为。
+    """
+    if not access_store.is_password_enabled():
+        return None
+
+    path = req.path.strip("/")
+
+    if path == "logo.png" or _has_valid_session(req):
+        return None
+
+    if path in ("login", "api/auth/login", "api/auth/status"):
+        return None
+
+    if path.startswith("api/"):
+        return Response.json({"ok": False, "error": "unauthorized: password required"}, 403)
+
+    if path == "":
+        return _redirect("/login")
+
+    return Response("are you ok ?")
+
+
+def _login_redirect_target(req):
+    """登录后的跳转目标：已通过安全入口时回到安全入口，否则回首页"""
+    if SECRET_PATH and access_store.verify_token(req.cookies.get(access_store.SECRET_COOKIE), "secret"):
+        return "/" + SECRET_PATH
+    return "/"
+
+
+@public_app.route("/login")
+def public_login_page(req):
+    """安全密码登录页"""
+    if not access_store.is_password_enabled():
+        return _redirect("/")
+    if _has_valid_session(req):
+        return _redirect(_login_redirect_target(req))
+    try:
+        return _read_html("login_page.html")
+    except Exception:
+        return Response("Error loading page", 500)
+
+
+@public_app.route("/api/auth/login", methods=["POST"])
+def public_login(req):
+    """校验安全密码，通过后写入登录 cookie。同一 IP 连续失败 5 次锁定 5 分钟"""
+    if not access_store.is_password_enabled():
+        return Response.json({"ok": False, "error": "not found"}, 404)
+    ip = req.remote_addr or ""
+    remaining = access_store.locked_for(ip)
+    if remaining:
+        return Response.json({"ok": False, "error": "尝试次数过多，请 %d 秒后再试" % remaining,
+                              "retry_after": remaining})
+    body = req.get_json(silent=True)
+    password = body.get("password") if isinstance(body, dict) else None
+    if not access_store.verify_password(password):
+        access_store.record_failure(ip)
+        return Response.json({"ok": False, "error": "安全密码错误"})
+    access_store.clear_failures(ip)
+    resp = Response.json({"ok": True, "redirect": _login_redirect_target(req)})
+    resp.set_cookie(access_store.SESSION_COOKIE, access_store.issue_token(),
+                    max_age=access_store.SESSION_TTL, http_only=True, same_site="Lax")
+    return resp
+
+
+@public_app.route("/api/auth/logout", methods=["POST"])
+def public_logout(req):
+    """退出登录：清除登录 cookie"""
+    resp = Response.json({"ok": True})
+    resp.set_cookie(access_store.SESSION_COOKIE, "", max_age=0)
+    return resp
+
+
+@public_app.route("/api/auth/status")
+def public_auth_status(req):
+    """当前是否启用了安全密码、本浏览器是否已登录"""
+    return Response.json({"ok": True, "enabled": access_store.is_password_enabled(),
+                          "authed": _has_valid_session(req)})
 
 
 @public_app.route("/")
