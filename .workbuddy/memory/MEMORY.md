@@ -46,9 +46,9 @@
 ### 测试机 B — 192.168.5.186（新版 fnOS）
 - SSH：端口 22，账号 fnos，密码 fnos
 - 系统：fnOS v1.2.1202（Debian 12 bookworm），Python 3.11.2（系统 Python 里还留有旧版 moogo 装的 Flask 3.1.3，1.3.0 起不再使用）
-- 最新已打包版本为 1.3.18（2026-12-24，**代码与 1.3.16 完全相同，仅版本号为 1.3.18**，用户指定跳过 1.3.17），尚未安装到测试机；用户真机验证过的是 1.3.12。已提交（59c1b95）并推送 tag v1.3.16、v1.3.18 到 GitHub（2026-12-24），会触发 CI 自动打包；**不要打 v1.3.17 tag**（CI 校验 tag 与 manifest 版本一致，无对应提交）
-- **当前代码即 1.3.16 的功能（版本号标为 1.3.18）**。1.3.17（安全入口路径可在管理页修改/随机生成 + 防猜测限速 + 修复路径含单引号启动失败）做完并打包后，用户于 2026-12-24 要求退回，代码已 `git stash`（`stash@{0}`，含 7 个代码文件），对应测试脚本备份为 `test_wsgi_local_v1317.py`（gitignore），`moogo-1.3.17.fpk` 仍在项目根目录。要恢复用 `git stash pop` 并换回该测试脚本（注意其 manifest/server.py/README 版本号为 1.3.17，会与 1.3.18 冲突）。
-- 1.3.16 代码里安全入口路径仍是启动时固定的 `server.SECRET_PATH`（来自环境变量 `NASNAV_SECRET`，由 `cmd/main` 拼进 `su -c` 命令行），不能在管理页修改。
+- **当前代码版本 1.3.20（2026-12-24，安全入口路径可在管理页查看/修改，已签名打包 `moogo-1.3.20.fpk`，已提交 5f5c598 并打 tag v1.3.20，未推送、未上 NAS）**；1.3.19 = 新增导入浏览器书签（已提交 727c79d 并推送 tag v1.3.19，未上 NAS）；1.3.18 = 1.3.16 功能仅改版本号，已提交（59c1b95）并推送 tag v1.3.16、v1.3.18；用户真机验证过的是 1.3.12；**不要打 v1.3.17 tag**。
+- 1.3.17（安全入口路径可在管理页修改/随机生成 + 防猜测限速 + 修复路径含单引号启动失败）做完后用户于 2026-12-24 要求退回，代码已 `git stash`（`stash@{0}`，7 个代码文件），测试脚本备份 `test_wsgi_local_v1317.py`（gitignore），`moogo-1.3.17.fpk` 在项目根目录。其中「管理页修改安全入口」已在 1.3.20 重新实现；防猜测限速与启动参数改文件传递仍未做。
+- **安全入口路径（v1.3.20 起）**：存在 `access_settings.json` 的 `secret_path`（空串 = 关闭）；配置里没有该键时回退到向导值（`server.ENV_SECRET_PATH` → `access_store.init_from_env(raw_password, raw_secret)` → `_env_secret`），所以从旧版升级行为不变、无需启动时写文件。导航页每个请求用 `access_store.get_secret_path()`，保存即生效。`POST /api/access` 的 `secret_path` 不传 = 不修改；`password_enabled` 不传也保持原值（只改路径的请求不能把密码开关冲掉）。校验规则见 `access_store.SECRET_PATH_RE`（字母、数字和 - _ . ~，长度 1–64 位），且不能是 `login` / `logo.png` / `.` / `..`；路径变化时更换 `session_key`（已登录的密码会话也被退出，用户同意）。前端 `saveSecret()` 只在路径变化时才发送；旧版向导填的特殊字符路径不校验、原样显示。
 - fnos 用户无 sudo 权限，但可用 `echo fnos | sudo -S <cmd>` 执行 sudo
 - paramiko 执行 sudo 时把密码和脚本一起写入标准输入（`sudo -S -p '' bash -s`），不要用 `bash -c '...'` 包裹含引号的命令
 - 远程 `pkill -f` 要写成 `[s]canner_worker.py` 这种形式，否则会匹配到自己的命令行把会话杀掉
@@ -85,6 +85,11 @@
 - 路由 / 请求 / 响应用 `app/wsgi_mini.py`（App、Request、Response）；新增视图写成 `def view(req):` 并返回 `Response` / `Response.json(...)`。
 - 导航相关 API 统一在 `server.py` 的 `_register_nav_api(target, prefix, guard, extended)` 注册：公开端口只提供只读 + 排序相关接口，管理类接口仅网关侧。
 - 本地回归：`python test_wsgi_local.py [安全入口]`（数据目录在系统临时目录，可带参数测试安全入口）。
+
+## 卡片来源与书签导入（v1.3.19 起）
+- 卡片 `source_type`：扫描类（系统服务/docker/飞牛应用）+ `manual`「手动创建」+ `imported`「外部导入」；`_is_user_card` 标识后两者，扫描比对/离线判定/补图标都不碰它们。
+- 书签卡片 ID `bm_<sha1(url)[:12]>`，不占端口；图标文件统一 `<卡片id>.png`。导入卡片 `host`/`folder` 为展示字段，文件夹**不做分类**（用户决定）。
+- 导入接口仅网关侧：`POST /api/nav/import/preview`（体=书签字节）、`/import/commit`（体=一行 JSON + 换行 + 文件字节），上限 5MB。解析在 `app/bookmark_import.py`。
 
 ## 命名约定（用户指定，2026-12-23）
 - 管理页里导航页上的每个入口叫**「卡片」**，第一个标签页叫**「卡片管理」**，不要再用「导航标签 / 标签」称呼（易与浏览器标签页混淆）。代码里的 `nav` 命名（路由、`nav_items.json`）保持不变。
