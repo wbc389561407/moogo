@@ -43,6 +43,8 @@
   - 扫描新服务
   - 批量选择 / 批量显示 / 批量隐藏 / 批量删除
   - 手动创建卡片（填 URL + 端口 + 名称，可直接带上自定义图标）
+  - 导入浏览器书签（HTML 文件）：预览后勾选网址批量生成卡片，自动识别重复与本机已有服务，外部网站图标后台自动获取
+  - 按来源筛选卡片（系统服务 / Docker / 飞牛应用 / 手动创建 / 外部导入）
   - 编辑卡片名称、备注、点击次数
   - 自定义卡片图标：选择或拖拽本地图片（PNG / JPG / WEBP / GIF / SVG / ICO，≤512KB），随时恢复自动获取
   - 控制每张卡片是否显示在导航页
@@ -138,16 +140,16 @@ moogo/
 
 ### 方式一：飞牛应用中心
 
-1. 将 `moogo-1.3.18.fpk` 文件传到飞牛 NAS
+1. 将 `moogo-1.3.19.fpk` 文件传到飞牛 NAS
 2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
 3. 选择 FPK 文件，按向导设置安全密码（必填），并配置端口和安全入口
 
 ### 方式二：SSH 命令行
 
 ```bash
-scp moogo-1.3.18.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.19.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.18.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.19.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -222,10 +224,10 @@ fnpack build --nosign
 
 ```bash
 # Linux / macOS
-mv moogo.fpk moogo-1.3.18.fpk
+mv moogo.fpk moogo-1.3.19.fpk
 
 # Windows PowerShell
-Rename-Item moogo.fpk moogo-1.3.18.fpk
+Rename-Item moogo.fpk moogo-1.3.19.fpk
 ```
 
 > 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
@@ -241,19 +243,19 @@ Rename-Item moogo.fpk moogo-1.3.18.fpk
 
 ```bash
 # 打 tag 触发自动打包（确保 manifest 中 version 与 tag 一致）
-git tag v1.3.18
-git push origin v1.3.18
+git tag v1.3.19
+git push origin v1.3.19
 ```
 
 ### 安装到飞牛设备
 
 ```bash
 # 传到飞牛设备
-scp moogo-1.3.18.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.19.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
 
 # 安装并启动
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.18.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.19.fpk
 sudo appcenter-cli start moogo
 ```
 

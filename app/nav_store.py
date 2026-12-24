@@ -8,9 +8,14 @@ moogo — nav_store.py
 图标目录: /vol1/@appdata/moogo/icons/
 
 图标获取优先级：
-  1. 飞牛应用 → 复制 /var/apps/<appname>/ICON_256.PNG 到 icons/port_<port>.png
-  2. Web favicon → 下载 http://<ip>:<port>/favicon.ico 保存到 icons/port_<port>.png
+  1. 飞牛应用 → 复制 /var/apps/<appname>/ICON_256.PNG 到 icons/<卡片ID>.png
+  2. Web favicon → 下载 http://<ip>:<port>/favicon.ico 保存到 icons/<卡片ID>.png
   3. 都没有 → 前端用首字母彩色兜底
+
+卡片来源（source_type）：
+  fnos_app / docker / docker_proxy / system / kernel / unknown → 端口扫描识别出的归属
+  manual   → 管理页手动创建
+  imported → 从浏览器书签文件导入（卡片 ID 为 bm_<网址哈希>，不走本机端口扫描）
 """
 
 import os
@@ -19,9 +24,13 @@ import json
 import time
 import threading
 import shutil
+import socket
 import urllib.request
 import ssl
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urljoin, urlsplit
+
+import bookmark_import
 
 # ============================================================
 # 路径配置
@@ -49,6 +58,8 @@ DATA_DIR = _data_dir()
 NAV_FILE = os.path.join(DATA_DIR, "nav_items.json")
 ICONS_DIR = os.path.join(DATA_DIR, "icons")
 
+_MAX_ICON_SIZE = 512 * 1024  # 图标大小上限 512KB（上传的自定义图标、书签文件内嵌图标、外部网站图标通用）
+
 # 确保图标目录存在
 try:
     os.makedirs(ICONS_DIR, exist_ok=True)
@@ -70,6 +81,31 @@ _scan_lock = threading.Lock()
 # 全局文件写锁：保护所有 load-modify-save 操作，防止多线程并发写损坏 JSON
 # 使用 RLock 允许同线程内嵌套获取（load_nav_data/save_nav_data 在锁内被调用）
 _file_lock = threading.RLock()
+
+
+# ============================================================
+# 卡片来源
+# ============================================================
+
+SOURCE_MANUAL = "manual"      # 管理页手动创建
+SOURCE_IMPORTED = "imported"  # 书签文件导入
+# 由用户维护的卡片：扫描不改动它们，也不做离线判定
+USER_SOURCE_TYPES = (SOURCE_MANUAL, SOURCE_IMPORTED)
+
+
+def _is_user_card(item):
+    """是否为用户自己创建的卡片（手动创建 / 外部导入）"""
+    return item.get("source_type") in USER_SOURCE_TYPES
+
+
+def bookmark_item_id(url):
+    """书签卡片的 ID：由网址哈希生成。
+
+    书签大多使用 443 / 80 端口，不能用 port_<端口> 作 ID；用网址哈希可以保证
+    重复导入同一网址时得到相同的 ID，从而识别出重复。
+    """
+    import hashlib
+    return "bm_" + hashlib.sha1((url or "").strip().encode("utf-8")).hexdigest()[:12]
 
 
 # ============================================================
@@ -100,9 +136,9 @@ def load_nav_data():
             if "_next_seq" not in data:
                 data["_next_seq"] = max((i.get("seq", 0) for i in data.get("items", [])), default=0) + 1
             for item in data.get("items", []):
-                port = item.get("port")
-                if port:
-                    item["icon"] = _icon_url(port)
+                item_id = item.get("id")
+                if item_id:
+                    item["icon"] = _icon_url(item_id)
                 # 兼容旧数据补字段
                 if "seq" not in item:
                     item["seq"] = data["_next_seq"]
@@ -145,30 +181,34 @@ def save_nav_data(data):
 # 图标获取
 # ============================================================
 
-def _icon_filename(port):
+# 图标文件按卡片 ID 命名（<卡片ID>.png）。
+# 扫描得到的卡片 ID 就是 port_<端口>，与旧文件名 port_<端口>.png 完全相同，
+# 所以已有图标文件不需要迁移；书签导入的卡片 ID 为 bm_<哈希>，同一端口的书签不会互相覆盖。
+
+def _icon_filename(item_id):
     """图标文件名"""
-    return f"port_{port}.png"
+    return f"{item_id}.png"
 
-def _icon_path(port):
-    """图标文件完整路径"""
-    return os.path.join(ICONS_DIR, _icon_filename(port))
+def _icon_path(item_id):
+    """图标文件完整路径（参数为卡片 ID）"""
+    return os.path.join(ICONS_DIR, _icon_filename(item_id))
 
-def _icon_url(port):
+def _icon_url(item_id):
     """图标 URL（前端通过 API 获取）
 
     带上文件修改时间作为版本号（?v=），图标响应允许浏览器缓存一天，
     换图标后 URL 变化，管理页和导航页才能立即显示新图。
     """
-    path = _icon_path(port)
+    path = _icon_path(item_id)
     if os.path.exists(path):
         try:
             ver = int(os.path.getmtime(path))
         except Exception:
             ver = 0
-        return f"/api/nav/icon/port_{port}.png?v={ver}"
+        return f"/api/nav/icon/{_icon_filename(item_id)}?v={ver}"
     return None
 
-def _try_fnos_app_icon(port, source_type, source_detail):
+def _try_fnos_app_icon(icon_path, source_type, source_detail):
     """方式1：飞牛应用图标 — 多路径搜索 + 复制本地文件
 
     图标搜索路径（按优先级）：
@@ -205,15 +245,14 @@ def _try_fnos_app_icon(port, source_type, source_detail):
     for src in icon_candidates:
         if os.path.exists(src) and os.path.getsize(src) > 0:
             try:
-                dst = _icon_path(port)
-                shutil.copy2(src, dst)
+                shutil.copy2(src, icon_path)
                 return True
             except Exception:
                 continue
 
     return False
 
-def _try_favicon_icon(port, protocol="http"):
+def _try_favicon_icon(port, icon_path, protocol="http"):
     """方式2：下载 favicon（多策略）
 
     策略 2a：直接请求 /favicon.ico
@@ -239,7 +278,7 @@ def _try_favicon_icon(port, protocol="http"):
             if resp.status == 200:
                 data = resp.read()
                 if len(data) > 100:
-                    dst = _icon_path(port)
+                    dst = icon_path
                     with open(dst, "wb") as f:
                         f.write(data)
                     return True
@@ -271,7 +310,7 @@ def _try_favicon_icon(port, protocol="http"):
                         if resp2.status == 200:
                             data = resp2.read()
                             if len(data) > 100:
-                                dst = _icon_path(port)
+                                dst = icon_path
                                 with open(dst, "wb") as f:
                                     f.write(data)
                                 return True
@@ -289,7 +328,7 @@ def _try_favicon_icon(port, protocol="http"):
             if resp.status == 200:
                 data = resp.read()
                 if len(data) > 100:
-                    dst = _icon_path(port)
+                    dst = icon_path
                     with open(dst, "wb") as f:
                         f.write(data)
                     return True
@@ -310,10 +349,13 @@ def fetch_icon(nav_item):
       3. HTML <link rel="icon"> → 从首页提取图标 URL 再下载
       4. favicon.svg → 尝试 SVG 格式
 
+    以上都针对本机端口。外部导入的书签卡片不走本机端口
+    （否则 443 端口的书签会拿到飞牛管理后台的图标），由 fetch_remote_icon 处理。
+
     返回 True 如果成功获取/保存了图标
     """
-    port = nav_item.get("port")
-    if not port:
+    item_id = nav_item.get("id")
+    if not item_id:
         return False
 
     # 用户自定义图标：跳过自动获取，不覆盖
@@ -321,12 +363,20 @@ def fetch_icon(nav_item):
         return False
 
     # 如果图标已存在且有效，跳过
-    icon_path = _icon_path(port)
+    icon_path = _icon_path(item_id)
     if os.path.exists(icon_path) and os.path.getsize(icon_path) > 100:
         return True
 
     source_type = nav_item.get("source_type", "")
     source_detail = nav_item.get("source_detail", "")
+
+    # 外部导入的书签：访问书签所在的网站取图标
+    if source_type == SOURCE_IMPORTED:
+        return fetch_remote_icon(nav_item, icon_path)
+
+    port = nav_item.get("port")
+    if not port:
+        return False
 
     # 方式0：自身端口 — 直接从应用目录复制 logo
     self_port = int(os.environ.get("NASNAV_PORT", "9800"))
@@ -341,25 +391,25 @@ def fetch_icon(nav_item):
         ]:
             if os.path.exists(candidate) and os.path.getsize(candidate) > 0:
                 try:
-                    shutil.copy2(candidate, _icon_path(port))
+                    shutil.copy2(candidate, icon_path)
                     return True
                 except Exception:
                     continue
 
     # 方式1：飞牛应用图标
-    if _try_fnos_app_icon(port, source_type, source_detail):
+    if _try_fnos_app_icon(icon_path, source_type, source_detail):
         return True
 
     # 方式1b：source_type 不是 fnos_app，但 source_detail 或 name 可能暗示飞牛应用
     # 尝试从 source_detail 中提取 appname（兜底匹配）
     if source_type != "fnos_app":
         for m in re.finditer(r'(?:飞牛应用|fnos_app)\s*[··]\s*(.+?)$', source_detail or ""):
-            if _try_fnos_app_icon(port, "fnos_app", source_detail):
+            if _try_fnos_app_icon(icon_path, "fnos_app", source_detail):
                 return True
             break
 
     # 方式2：favicon（含 /favicon.ico、HTML link、/favicon.svg 三策略）
-    if _try_favicon_icon(port):
+    if _try_favicon_icon(port, icon_path):
         return True
 
     return False
@@ -371,6 +421,107 @@ def fetch_icons_batch(items):
             fetch_icon(item)
         except Exception:
             pass
+
+
+# ============================================================
+# 外部网站的图标（外部导入的书签使用）
+# ============================================================
+
+# 访问外部网站的单次请求超时（秒）。NAS 没有外网时请求会超时失败，卡片改用首字母显示
+_REMOTE_ICON_TIMEOUT = 4
+_LINK_TAG_RE = re.compile(r"<link\b[^>]*>", re.I)
+_LINK_REL_ICON_RE = re.compile(r"""\brel\s*=\s*["'][^"']*(?:icon|apple-touch-icon)""", re.I)
+_LINK_HREF_RE = re.compile(r"""\bhref\s*=\s*["']([^"']+)["']""", re.I)
+
+
+def _http_get(url, limit=_MAX_ICON_SIZE + 1, timeout=_REMOTE_ICON_TIMEOUT):
+    """GET 一个网址，返回 (状态码, 响应头（键为小写）, 最多 limit 字节的内容)。失败时抛出异常"""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    req = urllib.request.Request(url, headers={"User-Agent": "moogo/1.0", "Accept": "*/*"})
+    resp = urllib.request.urlopen(req, timeout=timeout, context=ctx)
+    try:
+        return resp.status, {str(k).lower(): v for k, v in resp.headers.items()}, resp.read(limit)
+    finally:
+        resp.close()
+
+
+def _save_icon_if_image(icon_path, data):
+    """内容是有效图片时保存为图标文件"""
+    if not data or len(data) > _MAX_ICON_SIZE or len(data) <= 100 or not sniff_image_mime(data):
+        return False
+    try:
+        with open(icon_path, "wb") as f:
+            f.write(data)
+        return True
+    except Exception:
+        return False
+
+
+def _page_icon_links(html):
+    """从首页 HTML 里找出 <link rel="icon" ...> 声明的图标地址，按出现顺序返回"""
+    links = []
+    for m in _LINK_TAG_RE.finditer(html or ""):
+        tag = m.group(0)
+        if not _LINK_REL_ICON_RE.search(tag):
+            continue
+        href = _LINK_HREF_RE.search(tag)
+        if href:
+            links.append(href.group(1).strip())
+    return links
+
+
+def fetch_remote_icon(nav_item, icon_path):
+    """访问书签所在的网站获取图标：/favicon.ico → 首页里声明的图标地址 → /favicon.svg
+
+    只请求网站本身，不依赖第三方图标服务。任何一步拿到有效图片即停止。
+    """
+    try:
+        parts = urlsplit(nav_item.get("url") or "")
+        origin = f"{parts.scheme}://{parts.netloc}"
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return False
+
+    # 方式1：网站根目录的 /favicon.ico
+    try:
+        status, _headers, data = _http_get(origin + "/favicon.ico")
+        if status == 200 and _save_icon_if_image(icon_path, data):
+            return True
+    except Exception:
+        pass
+
+    # 方式2：首页 HTML 里 <link rel="icon"> 声明的地址
+    page = None
+    try:
+        status, _headers, data = _http_get(origin + "/", limit=65536)
+        if status == 200:
+            page = data.decode("utf-8", errors="ignore")
+    except Exception:
+        pass
+    if page:
+        for href in _page_icon_links(page)[:3]:
+            icon_url = urljoin(origin + "/", href)
+            if not icon_url.startswith(("http://", "https://")):
+                continue
+            try:
+                status, _headers, data = _http_get(icon_url)
+                if status == 200 and _save_icon_if_image(icon_path, data):
+                    return True
+            except Exception:
+                continue
+
+    # 方式3：/favicon.svg
+    try:
+        status, _headers, data = _http_get(origin + "/favicon.svg")
+        if status == 200 and _save_icon_if_image(icon_path, data):
+            return True
+    except Exception:
+        pass
+
+    return False
 
 
 # ============================================================
@@ -398,7 +549,7 @@ def initialize_nav_data():
 
     # 填充图标 URL
     for nav_item in nav_items:
-        nav_item["icon"] = _icon_url(nav_item["port"])
+        nav_item["icon"] = _icon_url(nav_item["id"])
         data["items"].append(nav_item)
 
     data["_next_seq"] = seq
@@ -433,6 +584,7 @@ def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
         "http_status": raw.get("http_status", 200),
         "icon": None,
         "icon_source": "auto",   # auto=自动获取 | custom=用户自定义
+        "folder": "",            # 所在书签文件夹（仅外部导入的卡片使用）
         "seq": seq,             # 添加顺序流水号
         "custom_order": seq,     # 自定义位置（初始与 seq 一致）
         "visible": visible,      # 是否显示在 9800 导航页
@@ -462,7 +614,14 @@ def scan_and_merge():
             # load_nav_data 返回 None 说明首次初始化，释放锁后调用 initialize_nav_data
             pass
         else:
-            existing_ports = {item["port"] for item in data["items"]}
+            # 扫描只管理「扫描得到的卡片」：手动创建 / 外部导入的卡片由用户维护，
+            # 扫描不更新它们，也不把它们标记为离线。
+            scanned_items = [item for item in data["items"] if not _is_user_card(item)]
+            # 外部导入的书签不占用端口：它的端口只是网址里的端口号（多半是 443/80），
+            # 不能因此让同一端口上的真实服务不被加入。手动创建的卡片仍占用其端口，
+            # 避免扫描再生成一张 ID 相同（port_<端口>）的卡片。
+            existing_ports = {item.get("port") for item in data["items"]
+                              if item.get("source_type") != SOURCE_IMPORTED}
             now = time.strftime("%Y-%m-%dT%H:%M:%S")
             new_count = 0
             new_items_to_fetch = []
@@ -478,16 +637,16 @@ def scan_and_merge():
                     new_count += 1
                     new_items_to_fetch.append(nav_item)
 
-            # 更新已有端口信息
-            for item in data["items"]:
-                if item["port"] in raw_by_port:
+            # 更新已有端口信息（仅扫描得到的卡片）
+            for item in scanned_items:
+                if item.get("port") in raw_by_port:
                     raw = raw_by_port[item["port"]]
                     # 记录旧的 source_detail，用于判断归属是否变化
                     old_source_detail = item.get("source_detail", "")
                     # 更新名称：飞牛应用名称可能因识别逻辑改进而变化
                     # （例如之前误识别为 python312，修正后应为 octop-native）
                     new_name = raw.get("name")
-                    if new_name and item.get("source_type") != "manual":
+                    if new_name:
                         item["name"] = new_name
                     item["title"] = raw.get("title")
                     item["source_type"] = raw.get("owner_type", item.get("source_type", ""))
@@ -506,25 +665,23 @@ def scan_and_merge():
                         if not is_custom_icon:
                             # 自动图标：归属变了，删除旧图标让下次重新获取
                             try:
-                                old_icon = _icon_path(item["port"])
+                                old_icon = _icon_path(item["id"])
                                 if os.path.exists(old_icon):
                                     os.remove(old_icon)
                             except Exception:
                                 pass
-                            item["icon"] = _icon_url(item["port"])
+                            item["icon"] = _icon_url(item["id"])
                         # 自定义图标：保留不动
                     # 更新图标 URL（可能之前没有）
                     elif not item.get("icon"):
-                        item["icon"] = _icon_url(item["port"])
+                        item["icon"] = _icon_url(item["id"])
 
             # 标记离线：不在本次扫描结果里的卡片标记为离线
-            # 手动创建的卡片（source_type="manual"）不参与离线判定
-            for item in data["items"]:
-                if item.get("source_type") == "manual":
-                    continue
-                if item["port"] not in current_ports and item["status"] != "new":
+            # 手动创建 / 外部导入的卡片不参与离线判定
+            for item in scanned_items:
+                if item.get("port") not in current_ports and item["status"] != "new":
                     item["status"] = "offline"
-                elif item["port"] in current_ports and item["status"] == "offline":
+                elif item.get("port") in current_ports and item["status"] == "offline":
                     # 端口恢复了，从离线转回正常
                     item["status"] = "normal"
 
@@ -540,8 +697,9 @@ def scan_and_merge():
                 )
                 icon_thread.start()
 
-            # 同时尝试给没有图标的已有端口补图标（跳过用户自定义的）
-            missing_icons = [item for item in data["items"]
+            # 同时尝试给没有图标的已有端口补图标（跳过用户自定义的）。
+            # 外部导入的书签在导入时已经尝试过访问目标网站取图标，这里不再反复请求。
+            missing_icons = [item for item in scanned_items
                              if not item.get("icon") and item["status"] != "offline"
                              and item.get("icon_source") != "custom"]
             if missing_icons:
@@ -696,9 +854,12 @@ def create_item(name, url, port, remark="", visible=True, endpoints=None):
         if not data:
             data = _empty_data()
 
-        # 检查端口是否已存在
+        # 检查端口是否已存在。
+        # 外部导入的书签不占端口（同是 443 端口的书签可以有很多条），不参与此检查。
         for item in data["items"]:
-            if item["port"] == port:
+            if item.get("source_type") == SOURCE_IMPORTED:
+                continue
+            if item.get("port") == port:
                 return False, "端口已存在"
 
         next_seq = data.get("_next_seq", 1)
@@ -727,6 +888,7 @@ def create_item(name, url, port, remark="", visible=True, endpoints=None):
             "http_status": 200,
             "icon": None,
             "icon_source": "auto",   # 手动创建的卡片默认 auto，用户可后续上传自定义图标
+            "folder": "",
             "seq": next_seq,
             "custom_order": next_seq,
             "visible": visible,
@@ -735,6 +897,220 @@ def create_item(name, url, port, remark="", visible=True, endpoints=None):
         data["_next_seq"] = next_seq + 1
         save_nav_data(data)
         return True, item["id"]
+
+
+# ============================================================
+# 书签导入
+# ============================================================
+
+IMPORT_SOURCE_LABEL = "外部导入"
+# 书签文件大小上限（请求体为文件原始字节）
+MAX_IMPORT_SIZE = 5 * 1024 * 1024
+# 预览里每条书签的标记：None 可导入 / "duplicate" 重复 / "exists" 已有卡片
+IMPORT_DUP_LABELS = {"duplicate": "重复", "exists": "已有卡片"}
+
+
+def _local_host_aliases():
+    """本机的几种可能写法：主机名、局域网 IP、localhost 等（都转成小写）"""
+    aliases = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
+    try:
+        hostname = socket.gethostname()
+        if hostname:
+            aliases.add(hostname.lower())
+        for info in socket.getaddrinfo(hostname, None):
+            aliases.add(str(info[4][0]).lower())
+    except Exception:
+        pass
+    # 局域网 IP（主机名解析不出来的情况下的兜底）
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(("8.8.8.8", 80))
+        aliases.add(probe.getsockname()[0].lower())
+        probe.close()
+    except Exception:
+        pass
+    return aliases
+
+
+def _scan_card_keys(items):
+    """汇总「扫描得到 / 手动创建的卡片」的 (主机, 端口) 和端口号，用于判断书签是否已有卡片。
+
+    外部导入的书签不参与：它们不是本机上的服务。
+    """
+    url_keys, ports = set(), set()
+    for item in items:
+        if item.get("source_type") == SOURCE_IMPORTED:
+            continue
+        if item.get("port"):
+            ports.add(item["port"])
+        urls = list(item.get("endpoints") or []) + [item.get("url") or ""]
+        for url in urls:
+            host, port = bookmark_import.url_host_port(url)
+            if host:
+                url_keys.add((host, port))
+    return url_keys, ports
+
+
+def _bookmark_dup(url, seen, existing_ids, existing_urls, url_keys, ports, aliases):
+    """判断一条书签是否重复。返回 "duplicate" / "exists" / None"""
+    if (url in seen or bookmark_item_id(url) in existing_ids
+            or url in existing_urls):
+        return "duplicate"
+    host, port = bookmark_import.url_host_port(url)
+    # 网址的主机是本机（IP、主机名、localhost）时按端口判断
+    if (host, port) in url_keys or (host in aliases and port in ports):
+        return "exists"
+    return None
+
+
+def preview_bookmarks(raw):
+    """导入书签第一步：解析书签文件并标出重复，不写入任何数据。
+
+    返回 {"ok", "entries", "total", "skipped", "truncated",
+          "importable", "duplicates", "exists"}
+    entries 每项：{"index", "name", "url", "host", "folder", "has_icon", "dup"}
+    """
+    entries, info = bookmark_import.parse_bookmarks(raw)
+    with _file_lock:
+        data = load_nav_data()
+        items = (data or {}).get("items", [])
+        existing_ids = {item.get("id") for item in items}
+        existing_urls = {item.get("url") for item in items
+                          if item.get("source_type") == SOURCE_IMPORTED}
+        url_keys, ports = _scan_card_keys(items)
+
+    aliases = _local_host_aliases()
+    seen = set()
+    result = []
+    counts = {"duplicate": 0, "exists": 0}
+    for index, entry in enumerate(entries):
+        url = entry["url"]
+        host, port = bookmark_import.url_host_port(url)
+        dup = _bookmark_dup(url, seen, existing_ids, existing_urls, url_keys, ports, aliases)
+        seen.add(url)  # 同一网址再次出现时算作重复
+        if dup:
+            counts[dup] += 1
+        result.append({
+            "index": index,
+            "name": entry["name"],
+            "url": url,
+            "host": host if port in (80, 443) else f"{host}:{port}",
+            "folder": entry.get("folder") or "",
+            "has_icon": entry.get("icon") is not None,
+            "dup": dup,
+        })
+
+    return {
+        "ok": True,
+        "entries": result,
+        "total": info["total"],
+        "skipped": info["skipped"],
+        "truncated": info["truncated"],
+        "importable": len(result) - counts["duplicate"] - counts["exists"],
+        "duplicates": counts["duplicate"],
+        "exists": counts["exists"],
+    }
+
+
+def _bookmark_to_item(entry, item_id, now, seq):
+    """把一条书签转换成卡片数据"""
+    url = entry["url"]
+    host, port = bookmark_import.url_host_port(url)
+    folder = entry.get("folder") or ""
+    return {
+        "id": item_id,
+        "port": port,
+        "ports": [port],
+        "protocol": "https" if url.startswith("https://") else "http",
+        "url": url,
+        "endpoints": [url],      # 单个地址，点击直接打开
+        "name": entry["name"],
+        "title": None,
+        "remark": "",
+        "category": "default",
+        "status": "normal",
+        "click_count": 0,
+        "last_clicked": None,
+        "added_at": now,
+        "source_type": SOURCE_IMPORTED,
+        "source_detail": IMPORT_SOURCE_LABEL + " · " + (folder or "书签"),
+        "http_status": 200,
+        "icon": None,
+        "icon_source": "auto",   # 文件里内嵌的图标也按自动图标处理
+        "host": host,            # 网站域名（导航页显示用）
+        "folder": folder,         # 所在书签文件夹
+        "seq": seq,               # 添加顺序流水号
+        "custom_order": seq,     # 自定义位置（初始与 seq 一致）
+        "visible": True,         # 导入的卡片直接显示在导航页
+    }
+
+
+def import_bookmarks(raw, indexes):
+    """导入书签第二步：把勾选的书签写成卡片。
+
+    返回 (imported, skipped)。重复的网址会被跳过并计入 skipped。
+    """
+    entries, _info = bookmark_import.parse_bookmarks(raw)
+    try:
+        wanted = {int(i) for i in indexes if str(i).lstrip("-").isdigit()}
+    except (TypeError, ValueError):
+        wanted = set()
+
+    imported, skipped, new_items = 0, 0, []
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    with _file_lock:
+        data = load_nav_data()
+        if not data:
+            data = _empty_data()
+        existing_ids = {item.get("id") for item in data["items"]}
+        existing_urls = {item.get("url") for item in data["items"]
+                          if item.get("source_type") == SOURCE_IMPORTED}
+        next_seq = data.get("_next_seq", 1)
+
+        for index, entry in enumerate(entries):
+            if index not in wanted:
+                continue
+            url = entry["url"]
+            item_id = bookmark_item_id(url)
+            # 预览之后数据可能变化，提交时再判断一次重复
+            if item_id in existing_ids or url in existing_urls:
+                skipped += 1
+                continue
+
+            item = _bookmark_to_item(entry, item_id, now, next_seq)
+            next_seq += 1
+
+            # 书签文件里自带图标的，直接保存
+            icon_data = entry.get("icon")
+            if icon_data and sniff_image_mime(icon_data):
+                try:
+                    with open(_icon_path(item_id), "wb") as f:
+                        f.write(icon_data)
+                    item["icon"] = _icon_url(item_id)
+                except Exception:
+                    item["icon"] = None
+            if not item["icon"]:
+                new_items.append(item)  # 没有图标的，稍后访问网站获取
+
+            data["items"].append(item)
+            existing_ids.add(item_id)
+            existing_urls.add(url)
+            imported += 1
+
+        if imported:
+            data["_next_seq"] = next_seq
+            save_nav_data(data)
+
+    # 在锁外访问目标网站获取图标（每本书签最多 3 次请求，4 个并发）
+    if new_items:
+        def _fetch_all():
+            try:
+                with ThreadPoolExecutor(max_workers=4) as executor:
+                    list(executor.map(fetch_icon, new_items))
+            except Exception:
+                pass
+        threading.Thread(target=_fetch_all, daemon=True).start()
+    return imported, skipped
 
 def delete_item(item_id):
     """从 JSON 中删除卡片，同时清理对应的图标文件
@@ -756,18 +1132,16 @@ def delete_item(item_id):
         after = len(data["items"])
         if after < before:
             save_nav_data(data)
-            # 清理图标文件：删除主端口及合并端口的图标
+            # 清理图标文件：按卡片 ID 命名的图标，以及旧版本按端口命名的图标
+            # （合并场景可能有多个端口）
             if deleted_item:
-                ports_to_clean = set()
-                port = deleted_item.get("port")
-                if port:
-                    ports_to_clean.add(port)
-                # 合并场景可能有多个端口
-                for p in deleted_item.get("ports", []):
-                    ports_to_clean.add(p)
-                for p in ports_to_clean:
+                icons_to_clean = set()
+                if deleted_item.get("id"):
+                    icons_to_clean.add(_icon_path(deleted_item["id"]))
+                for p in deleted_item.get("ports", []) or []:
+                    icons_to_clean.add(_icon_path(f"port_{p}"))
+                for icon_file in icons_to_clean:
                     try:
-                        icon_file = _icon_path(p)
                         if os.path.exists(icon_file):
                             os.remove(icon_file)
                     except Exception:
@@ -794,7 +1168,7 @@ def add_category(name):
 # 图标文件服务
 # ============================================================
 
-# 允许上传的图片格式及对应 MIME
+# 允许上传的图片格式及对应 MIME（大小上限 _MAX_ICON_SIZE 在文件开头）
 _ALLOWED_ICON_TYPES = {
     "png": "image/png",
     "jpg": "image/jpeg",
@@ -804,7 +1178,6 @@ _ALLOWED_ICON_TYPES = {
     "svg": "image/svg+xml",
     "ico": "image/x-icon",
 }
-_MAX_ICON_SIZE = 512 * 1024  # 512KB
 
 
 def sniff_image_mime(data):
@@ -897,9 +1270,9 @@ def upload_icon(item_id, file_data, filename):
         if not port:
             return False, "卡片没有端口信息"
 
-        # 保存图标文件（统一用 .png 扩展名存储，保持与自动图标一致的路径规则）
+        # 保存图标文件（按卡片 ID 命名，与自动图标一致的路径规则）
         # svg / ico 也存为 .png 路径，MIME 在读取时按文件头判断
-        icon_file = _icon_path(port)
+        icon_file = _icon_path(item["id"])
         try:
             with open(icon_file, "wb") as f:
                 f.write(file_data)
@@ -908,7 +1281,7 @@ def upload_icon(item_id, file_data, filename):
 
         # 更新 JSON：标记为自定义图标
         item["icon_source"] = "custom"
-        item["icon"] = _icon_url(port)
+        item["icon"] = _icon_url(item["id"])
         save_nav_data(data)
 
         return True, item["icon"]
@@ -941,7 +1314,7 @@ def reset_icon(item_id):
 
         # 删除当前图标文件
         try:
-            icon_file = _icon_path(port)
+            icon_file = _icon_path(item["id"])
             if os.path.exists(icon_file):
                 os.remove(icon_file)
         except Exception:
@@ -961,7 +1334,7 @@ def reset_icon(item_id):
             if data:
                 for it in data["items"]:
                     if it["id"] == item_id:
-                        it["icon"] = _icon_url(port)
+                        it["icon"] = _icon_url(item_id)
                         save_nav_data(data)
                         return True, it.get("icon")
     except Exception:

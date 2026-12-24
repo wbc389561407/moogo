@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.18"
+APP_VERSION = "1.3.19"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -316,7 +316,7 @@ def _register_nav_api(target, prefix, guard, extended):
     prefix:   路由前缀（网关侧 "/app/moogo"，公开侧 ""）
     guard:    写接口的鉴权装饰器（网关侧 require_admin，公开侧 _noop）
     extended: True 时额外注册仅管理页面使用的接口
-              （触发扫描、删除、创建、单步重排、修改点击数）
+              （触发扫描、删除、创建、单步重排、修改点击数、导入书签）
     """
     base = prefix + "/api/nav"
 
@@ -477,6 +477,55 @@ def _register_nav_api(target, prefix, guard, extended):
         if not ok:
             return Response.json({"ok": False, "error": result}, 400)
         return Response.json({"ok": True, "icon": result})
+
+    # ---------- 导入书签（请求体为书签文件的原始字节，不走 multipart）----------
+
+    # 确认导入时，请求体 = 一行 JSON（勾选的书签序号）+ 换行 + 书签文件原始字节
+    _IMPORT_HEAD_PAD = 64 * 1024
+
+    def _read_import_body(req, with_head=False):
+        """读取书签文件内容，超过大小限制直接拒绝。返回 (内容, 错误响应)"""
+        limit = nav_store.MAX_IMPORT_SIZE + (_IMPORT_HEAD_PAD if with_head else 0)
+        try:
+            declared = int(req.header("Content-Length") or 0)
+        except ValueError:
+            declared = 0
+        # 先按 Content-Length 粗拦，避免把超大请求体整个读进内存
+        if declared > limit or len(req.body) > limit:
+            return None, Response.json({"ok": False, "error": "书签文件超过 5MB 限制"}, 413)
+        body = req.body
+        if not body:
+            return None, Response.json({"ok": False, "error": "书签文件为空"}, 400)
+        return body, None
+
+    @target.route(base + "/import/preview", methods=["POST"])
+    @guard
+    def nav_import_preview(req):
+        """导入书签第一步：解析书签文件，标出重复和已有卡片。不写入任何数据"""
+        body, err = _read_import_body(req)
+        if err:
+            return err
+        return Response.json(nav_store.preview_bookmarks(body))
+
+    @target.route(base + "/import/commit", methods=["POST"])
+    @guard
+    def nav_import_commit(req):
+        """导入书签第二步：把勾选的书签写成卡片"""
+        body, err = _read_import_body(req, with_head=True)
+        if err:
+            return err
+        head, sep, raw = body.partition(b"\n")
+        if not sep:
+            return Response.json({"ok": False, "error": "请求格式不正确"}, 400)
+        try:
+            head = json.loads(head.decode("utf-8"))
+        except ValueError:
+            return Response.json({"ok": False, "error": "请求格式不正确"}, 400)
+        indexes = head.get("indexes") if isinstance(head, dict) else None
+        if not isinstance(indexes, list):
+            return Response.json({"ok": False, "error": "indexes list required"}, 400)
+        imported, skipped = nav_store.import_bookmarks(raw, indexes)
+        return Response.json({"ok": True, "imported": imported, "skipped": skipped})
 
 
 # ============================================================

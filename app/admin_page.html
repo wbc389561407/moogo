@@ -176,6 +176,8 @@
     .badge-docker { background: var(--primary-l); color: #3730a3; }
     .badge-docker_proxy { background: var(--purple-l); color: #5b21b6; }
     .badge-system { background: var(--border-light); color: var(--muted); }
+    .badge-manual { background: var(--warning-l); color: #b45309; }
+    .badge-imported { background: var(--purple-l); color: #5b21b6; }
     .badge-new { background: var(--danger); color: #fff; }
     .badge-normal { background: var(--success-l); color: #047857; }
     .badge-offline { background: var(--border-light); color: var(--muted); }
@@ -194,6 +196,24 @@
     }
     .tr-hidden td { color: var(--muted); }
     .tr-hidden .row-icon-fallback { background: var(--border-light); color: var(--muted); }
+    .row-folder { font-size: 11px; color: var(--light); margin-top: 1px; }
+
+    /* 书签导入预览 */
+    .imp-summary { font-size: 13px; line-height: 1.8; margin-bottom: 12px; }
+    .imp-summary b { font-variant-numeric: tabular-nums; }
+    .imp-note { font-size: 12px; color: var(--warning); margin-top: 6px; }
+    .imp-list { max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-sm); }
+    .imp-group-head {
+      display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--border-light);
+      font-size: 12.5px; font-weight: 600; position: sticky; top: 0; cursor: pointer;
+    }
+    .imp-group-head span { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+    .imp-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px 7px 30px; border-top: 1px solid var(--border-light); font-size: 13px; cursor: pointer; }
+    .imp-row:hover { background: var(--border-light); }
+    .imp-row input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--primary); flex-shrink: 0; }
+    .imp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .imp-host { color: var(--muted); font-size: 12px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .imp-row.dup .imp-name, .imp-row.dup .imp-host { color: var(--light); }
 
     /* 批量操作悬浮条 */
     .batch-bar {
@@ -460,6 +480,11 @@
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             创建
           </button>
+          <button class="btn" onclick="pickBookmarkFile()" id="btn-bookmark-import" title="导入浏览器导出的书签文件（HTML）">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+            导入书签
+          </button>
+          <input type="file" id="bookmark-file" accept=".html,.htm,text/html" style="display:none" onchange="onBookmarkFile()">
           <button class="btn btn-primary" onclick="triggerNavScan()" id="btn-nav-scan">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
             扫描新服务
@@ -468,6 +493,9 @@
       </div>
 
       <div class="scan-toast" id="nav-scan-result"></div>
+
+      <!-- 来源筛选 -->
+      <div class="filter-group" id="nav-source-filter" style="margin-bottom:18px"></div>
 
       <!-- 已显示 -->
       <div class="nav-group-title">
@@ -478,7 +506,7 @@
       </div>
       <div class="table-wrap" id="nav-visible-wrap" style="margin-bottom:24px">
         <table class="port-table">
-          <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-visible-tbody')" id="select-all-visible"></th><th>图标</th><th>端口</th><th>名称</th><th>显示</th><th>点击</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-visible-tbody')" id="select-all-visible"></th><th>图标</th><th>端口 / 域名</th><th>名称</th><th>显示</th><th>点击</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
           <tbody id="nav-visible-tbody"><tr><td colspan="9" class="empty-cell">加载中...</td></tr></tbody>
         </table>
       </div>
@@ -492,7 +520,7 @@
       </div>
       <div class="table-wrap" id="nav-hidden-wrap">
         <table class="port-table">
-          <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-hidden-tbody')" id="select-all-hidden"></th><th>图标</th><th>端口</th><th>名称</th><th>显示</th><th>点击</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-hidden-tbody')" id="select-all-hidden"></th><th>图标</th><th>端口 / 域名</th><th>名称</th><th>显示</th><th>点击</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
           <tbody id="nav-hidden-tbody"><tr><td colspan="9" class="empty-cell">加载中...</td></tr></tbody>
         </table>
       </div>
@@ -651,6 +679,21 @@
       <div class="modal-foot">
         <button class="btn" onclick="closeModal()">取消</button>
         <button class="btn btn-primary" onclick="saveItem()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导入书签弹窗 -->
+  <div class="modal-overlay" id="import-overlay">
+    <div class="modal" style="width:640px">
+      <div class="modal-head">
+        <h3>导入书签</h3>
+        <button class="modal-close" onclick="closeImportModal()" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="import-body"></div>
+      <div class="modal-foot" id="import-foot" style="display:none">
+        <button class="btn" onclick="closeImportModal()">取消</button>
+        <button class="btn btn-primary" id="import-confirm" onclick="confirmImport()">导入选中</button>
       </div>
     </div>
   </div>
@@ -913,7 +956,8 @@
 
     function setFilter(f, el) {
       currentFilter = f;
-      document.querySelectorAll('.filter-btn').forEach(function(b) { b.classList.remove('active'); });
+      // 只切换「端口检测」里的筛选按钮，不影响卡片管理的来源筛选
+      document.querySelectorAll('#view-ports .filter-btn').forEach(function(b) { b.classList.remove('active'); });
       el.classList.add('active');
       filterTable();
     }
@@ -931,10 +975,40 @@
     }
 
     // ===== 卡片管理 =====
+    // 来源筛选。Docker 映射与 Docker 算作同一类
+    var navSourceFilter = 'all';
+    var NAV_SOURCE_FILTERS = [['all', '全部'], ['fnos_app', '飞牛应用'], ['docker', 'Docker'], ['system', '系统服务'], ['manual', '手动创建'], ['imported', '外部导入']];
+    var NAV_TYPE_LABELS = {fnos_app:'飞牛应用',docker:'Docker',docker_proxy:'Docker映射',system:'系统服务',kernel:'内核',unknown:'未知',manual:'手动创建',imported:'外部导入'};
+
+    function navSourceKey(item) {
+      var type = item.source_type || 'unknown';
+      return type === 'docker_proxy' ? 'docker' : type;
+    }
+
+    function renderNavSourceFilter() {
+      document.getElementById('nav-source-filter').innerHTML = NAV_SOURCE_FILTERS.map(function(f) {
+        return '<div class="filter-btn' + (navSourceFilter === f[0] ? ' active' : '') + '" data-source="' + f[0] + '">' + f[1] + '</div>';
+      }).join('');
+    }
+
+    document.getElementById('nav-source-filter').addEventListener('click', function(e) {
+      var btn = e.target.closest('.filter-btn');
+      if (!btn) return;
+      navSourceFilter = btn.dataset.source;
+      renderNavSourceFilter();
+      if (navData) renderNavTable(navData.items || []);
+    });
+
     function renderNavTable(items) {
-      items.sort(function(a,b) { return a.port - b.port; });
-      var visibleItems = items.filter(function(i) { return i.visible !== false; });
-      var hiddenItems = items.filter(function(i) { return i.visible === false; });
+      // 扫描得到的卡片按端口排序；外部导入的书签排在后面，按导入顺序（即书签文件里的顺序）
+      items.sort(function(a, b) {
+        var ai = a.source_type === 'imported', bi = b.source_type === 'imported';
+        if (ai !== bi) return ai ? 1 : -1;
+        return ai ? (a.seq || 0) - (b.seq || 0) : (a.port || 0) - (b.port || 0);
+      });
+      var shown = navSourceFilter === 'all' ? items : items.filter(function(i) { return navSourceKey(i) === navSourceFilter; });
+      var visibleItems = shown.filter(function(i) { return i.visible !== false; });
+      var hiddenItems = shown.filter(function(i) { return i.visible === false; });
       document.getElementById('nav-visible-count').textContent = visibleItems.length;
       document.getElementById('nav-hidden-count').textContent = hiddenItems.length;
       // 重渲染前记下已勾选的 id，渲染后恢复，切换显示开关时不会丢掉批量选择
@@ -958,20 +1032,25 @@
     }
 
     function renderNavGroup(items, tbodyId, emptyText) {
-      var typeLabels = {fnos_app:'飞牛应用',docker:'Docker',docker_proxy:'Docker映射',system:'系统服务',unknown:'未知'};
       var statusLabels = {normal:'正常',new:'新增',offline:'离线'};
       var tbody = document.getElementById(tbodyId);
       if (!items.length) { tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">' + emptyText + '</td></tr>'; return; }
       tbody.innerHTML = items.map(function(item) {
         var visible = item.visible !== false;
+        // 扫描得到的卡片显示端口，外部导入的书签显示网站域名
+        var imported = item.source_type === 'imported';
+        var target = imported ? (item.host || item.url || '') : ':' + item.port;
+        // 外部导入的卡片在名称下方显示所在的书签文件夹
+        var sub = (item.remark ? '<br><small style="color:var(--muted)">' + esc(item.remark) + '</small>' : '') +
+                  (imported && item.folder ? '<div class="row-folder">文件夹：' + esc(item.folder) + '</div>' : '');
         return '<tr' + (visible ? '' : ' class="tr-hidden"') + '>' +
           '<td><input type="checkbox" class="row-check" value="' + item.id + '" onchange="updateBatchBar()"></td>' +
           '<td>' + navIconHtml(item) + '</td>' +
-          '<td><span class="port-num">:' + item.port + '</span></td>' +
-          '<td style="max-width:280px;overflow:hidden;text-overflow:ellipsis"><strong>' + esc(item.name || '') + '</strong>' + (item.remark ? '<br><small style="color:var(--muted)">' + esc(item.remark) + '</small>' : '') + '</td>' +
+          '<td style="max-width:220px;overflow:hidden;text-overflow:ellipsis"><span class="port-num">' + esc(target) + '</span></td>' +
+          '<td style="max-width:280px;overflow:hidden;text-overflow:ellipsis"><strong>' + esc(item.name || '') + '</strong>' + sub + '</td>' +
           '<td><input type="checkbox" class="switch" data-id="' + esc(item.id) + '" ' + (visible?'checked':'') + ' onchange="toggleVisible(this.dataset.id, this.checked, this)" title="显示/隐藏"></td>' +
           '<td style="font-variant-numeric:tabular-nums;color:var(--muted)">' + (item.click_count || 0) + '</td>' +
-          '<td><span class="badge badge-' + (item.source_type||'unknown') + '">' + (typeLabels[item.source_type]||'-') + '</span></td>' +
+          '<td><span class="badge badge-' + esc(item.source_type||'unknown') + '">' + (NAV_TYPE_LABELS[item.source_type]||'-') + '</span></td>' +
           '<td><span class="badge badge-' + (item.status||'normal') + '">' + (statusLabels[item.status]||item.status) + '</span></td>' +
           // id / 名称走 data-* 属性，由事件委托读取，避免名称里的引号破坏行内脚本
           '<td><button class="btn btn-sm" data-act="edit" data-id="' + esc(item.id) + '">编辑</button> <button class="btn btn-sm btn-danger" data-act="del" data-id="' + esc(item.id) + '" data-name="' + esc(item.name||'') + '">删除</button></td>' +
@@ -1430,7 +1509,11 @@
     }
 
     async function deleteItem(id, name) {
-      if (!confirm('确定删除「' + name + '」？\n下次扫描到该端口会重新出现。')) return;
+      // 扫描得到的卡片删除后，下次扫描会重新出现；手动创建 / 外部导入的卡片不会
+      var item = navData && navData.items.find(function(i) { return i.id === id; });
+      var userCard = item && (item.source_type === 'manual' || item.source_type === 'imported');
+      var tip = userCard ? '删除后无法恢复。' : '下次扫描到该端口会重新出现。';
+      if (!confirm('确定删除「' + name + '」？\n' + tip)) return;
       try {
         var data = await sendJSON(API_BASE + '/api/nav/delete', 'POST', {id: id});
         if (!data.ok) throw new Error(data.error || '删除失败');
@@ -1440,6 +1523,126 @@
       }
       showToast('已删除「' + name + '」');
       loadNav();
+    }
+
+    // ===== 导入书签 =====
+    // 第一步把书签文件发给后端解析并预览，第二步把勾选的序号连同文件再提交一次（后端不保存解析结果）
+    var importState = {file: null, preview: null};
+
+    function pickBookmarkFile() {
+      var input = document.getElementById('bookmark-file');
+      input.value = '';  // 清空以便再次选择同一个文件时也能触发 onchange
+      input.click();
+    }
+
+    async function onBookmarkFile() {
+      var file = (document.getElementById('bookmark-file').files || [])[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) { showToast('书签文件超过 5MB，无法导入', 'err'); return; }
+      importState = {file: file, preview: null};
+      document.getElementById('import-foot').style.display = 'none';
+      document.getElementById('import-body').innerHTML = '<div class="loading"><div class="spinner"></div><div>正在解析书签文件...</div></div>';
+      document.getElementById('import-overlay').classList.add('show');
+      try {
+        var data = await fetchJSON(API_BASE + '/api/nav/import/preview', {method: 'POST', body: file});
+        if (!data.ok) throw new Error(data.error || '解析失败');
+        renderImportPreview(data);
+      } catch (e) {
+        document.getElementById('import-body').innerHTML = '<div class="loading" style="color:var(--danger)">' + esc('书签解析失败：' + (e.message || e)) + '</div>';
+      }
+    }
+
+    function renderImportPreview(data) {
+      importState.preview = data;
+      var entries = data.entries || [];
+      var html = '<div class="imp-summary">共 <b>' + data.total + '</b> 条书签 · 可导入 <b>' + data.importable + '</b> 条' +
+        (data.duplicates ? ' · 重复 <b>' + data.duplicates + '</b> 条' : '') +
+        (data.exists ? ' · 已有卡片 <b>' + data.exists + '</b> 条' : '') + '<br>' +
+        '<small style="color:var(--muted)">重复和已有卡片的条目默认不勾选。导入的卡片会直接显示在导航页，图标在后台获取。</small></div>';
+      if (data.skipped) html += '<div class="imp-note">另有 ' + data.skipped + ' 条不是网页地址（如小应用），无法导入</div>';
+      if (data.truncated) html += '<div class="imp-note">书签较多，只处理了前 ' + entries.length + ' 条</div>';
+
+      // 书签文件里同一个文件夹的条目是连在一起的，按先后顺序分组
+      var groups = [];
+      entries.forEach(function(e) {
+        var g = groups[groups.length - 1];
+        if (!g || g.folder !== e.folder) { g = {folder: e.folder, entries: []}; groups.push(g); }
+        g.entries.push(e);
+      });
+      if (groups.length) {
+        html += '<div class="imp-list">' + groups.map(function(g) {
+          var anyChecked = g.entries.some(function(e) { return !e.dup; });
+          var rows = g.entries.map(function(e) {
+            return '<label class="imp-row' + (e.dup ? ' dup' : '') + '">' +
+              '<input type="checkbox" class="imp-check" value="' + e.index + '"' + (e.dup ? '' : ' checked') + '>' +
+              '<span class="imp-name">' + esc(e.name) + '</span>' +
+              '<span class="imp-host">' + esc(e.host) + '</span>' +
+              (e.dup ? '<span class="badge badge-offline">' + (e.dup === 'exists' ? '已有卡片' : '重复') + '</span>' : '') +
+              '</label>';
+          }).join('');
+          return '<div class="imp-group"><label class="imp-group-head"><input type="checkbox"' + (anyChecked ? ' checked' : '') +
+            ' onchange="toggleImportGroup(this)">' + esc(g.folder || '未放入文件夹') + '<span>' + g.entries.length + '</span></label>' + rows + '</div>';
+        }).join('') + '</div>';
+      } else {
+        html += '<div class="loading">书签文件里没有可导入的网页书签</div>';
+      }
+      document.getElementById('import-body').innerHTML = html;
+      document.getElementById('import-foot').style.display = groups.length ? 'flex' : 'none';
+      updateImportCount();
+    }
+
+    // 勾选 / 取消文件夹，整组条目跟着勾选 / 取消
+    function toggleImportGroup(box) {
+      var group = box.closest('.imp-group');
+      if (!group) return;
+      group.querySelectorAll('.imp-check').forEach(function(cb) { cb.checked = box.checked; });
+      updateImportCount();
+    }
+
+    function updateImportCount() {
+      var checked = document.querySelectorAll('#import-body .imp-check:checked').length;
+      var btn = document.getElementById('import-confirm');
+      btn.textContent = checked ? '导入选中（' + checked + '）' : '导入选中';
+      btn.disabled = !checked;
+      document.querySelectorAll('#import-body .imp-group').forEach(function(group) {
+        var boxes = group.querySelectorAll('.imp-check');
+        var on = 0;
+        boxes.forEach(function(cb) { if (cb.checked) on++; });
+        // 组内没有条目时保持原状；全部勾选时组勾选框才勾上
+        if (boxes.length) group.querySelector('.imp-group-head input').checked = on === boxes.length;
+      });
+    }
+
+    document.getElementById('import-body').addEventListener('change', function(e) {
+      if (e.target.classList.contains('imp-check')) updateImportCount();
+    });
+
+    function closeImportModal() {
+      document.getElementById('import-overlay').classList.remove('show');
+      importState = {file: null, preview: null};
+    }
+
+    async function confirmImport() {
+      if (!importState.file) return;
+      var indexes = [];
+      document.querySelectorAll('#import-body .imp-check:checked').forEach(function(cb) { indexes.push(parseInt(cb.value, 10)); });
+      if (!indexes.length) return;
+      var btn = document.getElementById('import-confirm');
+      btn.disabled = true;
+      btn.textContent = '导入中...';
+      try {
+        // 请求体：第一行是勾选的序号（JSON），换行之后是书签文件原始内容
+        var body = new Blob([JSON.stringify({indexes: indexes}), '\n', importState.file]);
+        var data = await fetchJSON(API_BASE + '/api/nav/import/commit', {method: 'POST', body: body});
+        if (!data.ok) throw new Error(data.error || '导入失败');
+        closeImportModal();
+        showToast('已导入 ' + data.imported + ' 个卡片' + (data.skipped ? '，跳过重复的 ' + data.skipped + ' 个' : ''));
+        loadNav();
+      } catch (e) {
+        showToast('导入失败：' + (e.message || e), 'err');
+        btn.disabled = false;
+        btn.textContent = '导入选中（' + indexes.length + '）';
+      }
     }
 
     function renderApps(apps, docker) {
@@ -1712,6 +1915,7 @@
 
     // 初始化
     loadNavUrl();
+    renderNavSourceFilter();
     loadNav();
     loadPorts().then(function() { loadApps(); }).catch(function(e) { console.error('init:', e); });
     silentCheckUpdate();
