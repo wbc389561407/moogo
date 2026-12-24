@@ -155,6 +155,9 @@
     .nav-group-title b { font-size: 14px; font-weight: 700; }
     .nav-group-title small { font-size: 12px; color: var(--muted); }
 
+    /* 卡片管理页的设置条（新发现的服务默认是否显示） */
+    .nav-opt { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--r); padding: 14px 18px; margin-bottom: 18px; }
+
     /* 开关 */
     .switch {
       appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 22px;
@@ -501,6 +504,15 @@
       </div>
 
       <div class="scan-toast" id="nav-scan-result"></div>
+
+      <!-- 新发现的服务默认是否显示在导航页 -->
+      <div class="nav-opt">
+        <div>
+          <div class="sec-title">新发现的服务</div>
+          <div class="sec-sub">扫描到新服务时，卡片是否直接显示在导航页。关闭时新卡片先放在下方"未显示"列表，打开它的"显示"开关后才会出现在导航页。只影响之后新发现的卡片，不改动已有卡片</div>
+        </div>
+        <input type="checkbox" class="switch" id="nav-new-visible" aria-label="新发现的服务默认显示在导航页" onchange="saveNewCardVisible(this)">
+      </div>
 
       <!-- 来源筛选 -->
       <div class="filter-group" id="nav-source-filter" style="margin-bottom:18px"></div>
@@ -863,11 +875,26 @@
         var visibleCount = items.filter(function(i) { return i.visible !== false; }).length;
         document.getElementById('badge-nav').textContent = items.length;
         document.getElementById('nav-info').textContent = '共 ' + items.length + ' 个卡片 · 已显示 ' + visibleCount + ' · 未显示 ' + (items.length - visibleCount);
+        document.getElementById('nav-new-visible').checked = !!navData.new_card_visible;
         renderNavTable(items);
       } catch(e) {
         document.getElementById('nav-visible-tbody').innerHTML = '<tr><td colspan="9" class="empty-cell" style="color:var(--danger)!important">' + esc('卡片加载失败：' + (e.message || e)) + '</td></tr>';
         document.getElementById('nav-hidden-tbody').innerHTML = '';
         document.getElementById('nav-info').textContent = '加载失败';
+      }
+    }
+
+    // 「新发现的服务」开关：保存后立即生效，只影响之后扫描到的新卡片
+    async function saveNewCardVisible(input) {
+      var enabled = input.checked;
+      try {
+        var data = await sendJSON(API_BASE + '/api/nav/new-card-visible', 'POST', {enabled: enabled});
+        if (!data.ok) throw new Error(data.error || '保存失败');
+        if (navData) navData.new_card_visible = !!data.new_card_visible;
+        showToast(enabled ? '已开启：新发现的服务会直接显示在导航页' : '已关闭：新发现的服务默认不显示');
+      } catch (e) {
+        input.checked = !enabled;
+        showToast('保存失败：' + (e.message || e), 'err');
       }
     }
 
@@ -892,7 +919,8 @@
               btn.disabled = false;
               if (s.new_count > 0) {
                 var el = document.getElementById('nav-scan-result');
-                el.textContent = '发现 ' + s.new_count + ' 个新服务（默认不显示，打开"显示"开关即可开启）';
+                el.textContent = '发现 ' + s.new_count + ' 个新服务' +
+                  (navData && navData.new_card_visible ? '（已显示在导航页）' : '（默认不显示，打开"显示"开关即可开启）');
                 el.style.display = 'block';
                 setTimeout(function() { el.style.display = 'none'; }, 8000);
               } else {

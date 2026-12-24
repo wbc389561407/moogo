@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.20"
+APP_VERSION = "1.3.21"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -402,6 +402,16 @@ def _register_nav_api(target, prefix, guard, extended):
     def nav_scan(req):
         """触发后台扫描，立即返回 scan_id"""
         return Response.json({"ok": True, "scan_id": nav_store.start_background_scan()})
+
+    @target.route(base + "/new-card-visible", methods=["POST"])
+    @guard
+    def nav_new_card_visible(req):
+        """设置之后扫描到的新服务是否默认显示在导航页（管理页面用，仅网关侧）"""
+        enabled = (req.get_json(silent=True) or {}).get("enabled")
+        if not isinstance(enabled, bool):
+            return Response.json({"ok": False, "error": "enabled (bool) required"}, 400)
+        return Response.json({"ok": nav_store.set_new_card_visible(enabled),
+                              "new_card_visible": nav_store.get_new_card_visible()})
 
     @target.route(base + "/click-set", methods=["POST"])
     @guard

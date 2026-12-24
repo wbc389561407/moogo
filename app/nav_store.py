@@ -117,6 +117,8 @@ def _empty_data():
         "version": 1,
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "sort_strategy": "port",  # port / click / seq / custom
+        # 之后扫描到的新服务是否默认显示在导航页（False = 不显示，需在管理页打开"显示"）
+        "new_card_visible": False,
         "categories": [{"id": "default", "name": "默认", "order": 0}],
         "items": [],
         "_next_seq": 1,  # 下一个流水号
@@ -133,6 +135,9 @@ def load_nav_data():
             # 确保新字段存在（兼容旧数据）
             if "sort_strategy" not in data:
                 data["sort_strategy"] = "port"
+            # 兼容旧数据：没有该设置时保持原来的行为（新服务默认不显示）
+            if "new_card_visible" not in data:
+                data["new_card_visible"] = False
             if "_next_seq" not in data:
                 data["_next_seq"] = max((i.get("seq", 0) for i in data.get("items", [])), default=0) + 1
             for item in data.get("items", []):
@@ -591,7 +596,8 @@ def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
     }
 
 def scan_and_merge():
-    """后台扫描 + 比对。新端口 visible=False（需在管理页确认），status=new
+    """后台扫描 + 比对。新端口 status=new，是否显示在导航页由设置 new_card_visible 决定
+    （关闭时 visible=False，需在管理页确认；该设置在 nav_items.json 里，修改后立即生效）
 
     扫描前先通过 port_scanner.scan_all_ports(force=True) 通知 root 进程
     重新采集 ss/docker/proc 数据（写 scanner_trigger → 等待采集完成），
@@ -626,11 +632,13 @@ def scan_and_merge():
             new_count = 0
             new_items_to_fetch = []
             next_seq = data.get("_next_seq", 1)
+            # 新服务默认是否显示：由用户在管理页设置的 new_card_visible 决定
+            new_visible = bool(data.get("new_card_visible", False))
 
-            # 新端口加入（visible=False，需在管理页确认后才显示在导航页）
+            # 新端口加入（按设置决定 visible；不显示时需在管理页确认后才显示在导航页）
             for port, raw in raw_by_port.items():
                 if port not in existing_ports:
-                    nav_item = _raw_to_nav_item(raw, now, seq=next_seq, visible=False)
+                    nav_item = _raw_to_nav_item(raw, now, seq=next_seq, visible=new_visible)
                     next_seq += 1
                     nav_item["status"] = "new"
                     data["items"].append(nav_item)
@@ -1371,6 +1379,27 @@ def set_sort_strategy(strategy):
         if not data:
             return False
         data["sort_strategy"] = strategy
+        save_nav_data(data)
+        return True
+
+def get_new_card_visible():
+    """之后扫描到的新服务是否默认显示在导航页（默认 False = 不显示）"""
+    data = load_nav_data()
+    if data:
+        return bool(data.get("new_card_visible", False))
+    return False
+
+def set_new_card_visible(enabled):
+    """设置之后扫描到的新服务是否默认显示在导航页。
+
+    只影响之后新加入的卡片，不改动已有卡片的 visible。
+    """
+    enabled = bool(enabled)
+    with _file_lock:
+        data = load_nav_data()
+        if not data:
+            return False
+        data["new_card_visible"] = enabled
         save_nav_data(data)
         return True
 
