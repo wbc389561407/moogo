@@ -30,8 +30,8 @@ developer.crt
 fnpack.exe
 fnpack
 
-# Local preview copies
-.workbuddy/preview/
+# WorkBuddy workspace data (memory, logs, local references) — never commit
+.workbuddy/
 
 # Local test artifact (nav_store writes here when server.py is imported without env)
 app/nav_items.json
