@@ -322,6 +322,51 @@ _APPNAME_CN_MAP = {
 }
 
 
+APP_ICONS_DIR = os.path.join(DATA_DIR, "app_icons")
+
+# 应用图标候选路径（相对 /var/apps/<appname>/，从大到小）
+_APP_ICON_FILES = [
+    "ICON_256.PNG",
+    "ICON.PNG",
+    "ui/images/icon_256.png",
+    "ui/images/icon_64.png",
+    "logo.png",
+]
+
+
+def _export_app_icon(appname):
+    """把飞牛应用图标复制到数据目录 app_icons/<appname>.png，返回副本路径
+
+    应用目录（/var/apps/<appname>/）里的图标只有 root 能读，页面服务
+    （moogo 用户）无法直接复制；这里以 root 身份读出内容再写成所有用户可读的副本，
+    页面服务取飞牛应用图标时优先使用这份副本。
+    """
+    if not appname or "/" in appname or appname in (".", ".."):
+        return None
+    app_dir = os.path.join("/var/apps", appname)
+    for rel in _APP_ICON_FILES:
+        src = os.path.join(app_dir, rel)
+        try:
+            with open(src, "rb") as f:
+                data = f.read()
+        except OSError:
+            continue
+        if not data:
+            continue
+        try:
+            os.makedirs(APP_ICONS_DIR, exist_ok=True)
+            dst = os.path.join(APP_ICONS_DIR, appname + ".png")
+            tmp = dst + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.chmod(tmp, 0o644)
+            os.rename(tmp, dst)
+            return dst
+        except OSError:
+            continue
+    return None
+
+
 def _read_manifest(manifest_path, appname):
     """读取飞牛应用 manifest 文件"""
     try:
@@ -339,12 +384,7 @@ def _read_manifest(manifest_path, appname):
         if not display_name or display_name.startswith("${"):
             display_name = _APPNAME_CN_MAP.get(appname, appname)
 
-        icon_path = None
-        for p in [f"/var/apps/{appname}/ICON.PNG",
-                   f"/var/apps/{appname}/ICON_256.PNG"]:
-            if os.path.exists(p):
-                icon_path = p
-                break
+        icon_path = _export_app_icon(appname)
 
         return {
             "appname": appname,

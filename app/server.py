@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-牛达 MooGo — server.py
+MooGo导航（牛达） — server.py
 端口检测 + 自动导航 FPK 应用主服务
 
 两个入口：
@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.24"
+APP_VERSION = "1.3.33"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -565,6 +565,30 @@ def api_health(req):
     })
 
 
+@app.route(GW + "/nav")
+def nav_redirect(req):
+    """桌面「MooGo导航」图标的入口：按当前安全入口设置跳转到导航页。
+    每次点击都读取最新配置，所以在管理页修改或关闭安全入口后立即跟随。
+    主机名沿用浏览器当前访问飞牛的主机名（IP 或域名），仅把端口换成导航页端口。
+    """
+    # 主机名沿用浏览器当前访问飞牛的主机名（IP 或域名），仅把端口换成导航页端口。
+    # IPv6 字面量形如 [fe80::1]:5666，方括号里也有冒号，不能直接按第一个冒号截断
+    raw = (req.header("Host") or "").strip()
+    host = raw
+    if raw.startswith("["):
+        end = raw.find("]")
+        host = raw[:end + 1] if end > 0 else raw
+    elif ":" in raw:
+        host = raw.split(":", 1)[0]
+    host = host.strip()
+    secret = access_store.get_secret_path()
+    path = "/" + secret if secret else "/"
+    if not host:
+        # 取不到主机名时退回局域网 IP
+        return _redirect(_get_nav_url())
+    return _redirect(f"http://{host}:{DIRECT_PORT}{path}")
+
+
 # ---------- 访问安全设置（仅网关侧，要求管理员）----------
 
 def _access_state():
@@ -630,6 +654,20 @@ def api_ports(req):
 def api_ports_scan(req):
     """触发端口扫描（异步），刷新缓存。立即返回 scan_id"""
     return Response.json({"ok": True, "scan_id": port_scanner.start_scan()})
+
+
+@app.route(GW + "/api/app-icon/<appname>")
+def api_app_icon(req, appname):
+    """飞牛应用图标（管理页「飞牛应用」列表用，仅网关侧）"""
+    path = nav_store.get_app_icon_path(appname)
+    if not path:
+        return Response("Not found", 404)
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return Response("Not found", 404)
+    return _send_file(path, nav_store.sniff_image_mime(data) or "image/png")
 
 
 @app.route(GW + "/api/ports/scan/status")

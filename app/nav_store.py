@@ -213,6 +213,13 @@ def _icon_url(item_id):
         return f"/api/nav/icon/{_icon_filename(item_id)}?v={ver}"
     return None
 
+# 飞牛应用目录下的图标文件（相对 /var/apps/<appname>/，按优先级）
+_FNOS_APP_ICON_FILES = (
+    "ICON_256.PNG", "ICON.PNG", "ui/images/icon_256.png",
+    "ui/images/icon_64.png", "ui/images/icon_32.png", "logo.png",
+)
+
+
 def _try_fnos_app_icon(icon_path, source_type, source_detail):
     """方式1：飞牛应用图标 — 多路径搜索 + 复制本地文件
 
@@ -235,8 +242,14 @@ def _try_fnos_app_icon(icon_path, source_type, source_detail):
         return False
     appname = m.group(1).strip()
 
-    # 尝试多个可能的图标路径（从大到小、从标准到兜底）
+    # 候选 0：root 采集进程导出的图标副本（应用目录里的原图只有 root 能读，
+    # 页面服务读不到；副本在数据目录 app_icons/ 下，所有用户可读）
     icon_candidates = [
+        os.path.join(DATA_DIR, "app_icons", appname + ".png"),
+        os.path.join(DATA_DIR, "app_icons", appname.lower() + ".png"),
+    ]
+    # 尝试多个可能的图标路径（从大到小、从标准到兜底）
+    icon_candidates += [
         f"/var/apps/{appname}/ICON_256.PNG",
         f"/var/apps/{appname}/ICON.PNG",
         f"/vol1/@appcenter/{appname}/ui/images/icon_256.png",
@@ -1211,6 +1224,32 @@ def sniff_image_mime(data):
     stripped = data[:512].lstrip(b"\xef\xbb\xbf \t\r\n")
     if stripped.startswith(b"<") and b"<svg" in data[:2048]:
         return "image/svg+xml"
+    return None
+
+
+_APPNAME_RE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
+
+
+def get_app_icon_path(appname):
+    """飞牛应用图标的可读路径，供管理页「飞牛应用」列表显示；找不到返回 None
+
+    只接受已安装应用的 appname（与采集进程登记的应用列表比对），
+    路径固定拼在 /var/apps/<appname>/ 或数据目录 app_icons/ 下，防止访问其他文件。
+    """
+    if not appname or not _APPNAME_RE.fullmatch(appname or "") or appname in (".", ".."):
+        return None
+    import port_scanner
+    if appname not in port_scanner._scan_fnos_apps():
+        return None
+    candidates = [os.path.join(DATA_DIR, "app_icons", appname + ".png")]
+    for rel in _FNOS_APP_ICON_FILES:
+        candidates.append(os.path.join("/var/apps", appname, rel))
+    for path in candidates:
+        try:
+            if os.path.isfile(path) and os.path.getsize(path) > 0:
+                return path
+        except OSError:
+            continue
     return None
 
 

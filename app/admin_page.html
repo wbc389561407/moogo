@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>牛达 MooGo · 管理页</title>
+  <title>MooGo导航 · 管理页</title>
   <style>
     :root {
       --bg: #f3f5f9; --card-bg: #fff; --text: #1e293b; --muted: #64748b; --light: #94a3b8;
@@ -102,7 +102,7 @@
     @keyframes ver-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
 
     /* ===== 内容区 ===== */
-    .content { margin-left: 232px; min-height: 100vh; padding: 28px 32px 80px; }
+    .content { margin-left: 232px; min-height: 100vh; padding: 28px 32px calc(80px + var(--batch-pad, 0px)); }
     .view { display: none; max-width: 1280px; margin: 0 auto; }
     .view.active { display: block; animation: fade-in 0.25s ease; }
     @keyframes fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -284,6 +284,8 @@
       width: 46px; height: 46px; border-radius: 12px; background: var(--icon-grad); color: var(--icon-fg);
       display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; flex-shrink: 0;
     }
+    .app-card-icon { overflow: hidden; }
+    .app-card-icon img { width: 100%; height: 100%; object-fit: contain; display: block; }
     .app-card-icon.docker { background: var(--icon-grad-docker); color: var(--icon-fg-docker); }
     .app-card-info { flex: 1; min-width: 0; }
     .app-card-name { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -387,6 +389,36 @@
 
     /* ===== 通用 ===== */
     .loading { text-align: center; padding: 48px; color: var(--muted); font-size: 13px; grid-column: 1 / -1; }
+
+    /* ===== 加载状态：骨架屏、失败重试、刷新指示 ===== */
+    .sk { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--border-light) 25%, var(--border) 50%, var(--border-light) 75%); background-size: 200% 100%; animation: sk-shine 1.3s linear infinite; }
+    @keyframes sk-shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    @media (prefers-reduced-motion: reduce) { .sk, .mini-spin, .spinner { animation: none; } }
+    .sk-row td { padding: 14px 12px !important; }
+    .sk-row .sk { display: inline-block; vertical-align: middle; }
+    .sk-card { pointer-events: none; }
+    .stat-card.sk-card { width: 100%; }
+    .stat-card.sk-card .sk:first-child { width: 40px; height: 40px; border-radius: 10px; }
+    .stat-card.sk-card .sk-gap { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+    .app-card.sk-card { pointer-events: none; }
+    .load-error { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .load-error .btn { font-size: 12.5px; }
+    .mini-spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; margin-left: 8px; }
+
+    /* 搜索框右侧的清空按钮 */
+    .search-box { padding-right: 34px; }
+    .search-clear {
+      display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px;
+      align-items: center; justify-content: center; border: none; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
+    }
+    .search-clear.show { display: flex; }
+    .search-clear:hover { background: var(--border-light); color: var(--text); }
+    .search-clear svg { width: 14px; height: 14px; }
+
+    /* 批量操作条：出现时按实际高度给页面底部让位（--batch-pad 由脚本写入） */
+    .batch-bar.is-busy .btn { opacity: 0.5; pointer-events: none; }
+    .batch-progress { font-size: 12.5px; color: #cbd5e1; margin-right: 4px; font-variant-numeric: tabular-nums; }
+    .batch-bar.bar-off { display: none; }
     .spinner {
       display: inline-block; width: 30px; height: 30px; border: 3px solid var(--border); border-top-color: var(--primary);
       border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 10px;
@@ -420,7 +452,7 @@
       .side-footer { flex-direction: row; border-top: none; padding: 8px 12px; }
       .side-link { padding: 8px 10px; font-size: 12px; }
       .hero-version { padding: 6px; }
-      .content { margin-left: 0; padding: 20px 16px 80px; }
+      .content { margin-left: 0; padding: 20px 16px calc(80px + var(--batch-pad, 0px)); }
       .form-grid { grid-template-columns: 1fr; }
     }
     /* ===== 响应式：手机 ===== */
@@ -438,7 +470,7 @@
       .tab span:not(.tab-badge) { display: inline; }
       .tab-badge { margin-left: 2px; padding: 3px 7px; }
 
-      .content { padding: 16px 12px 90px; }
+      .content { padding: 16px 12px calc(90px + var(--batch-pad, 0px)); }
       .page-head { gap: 10px; margin-bottom: 14px; }
       .page-title { font-size: 19px; }
       .page-actions { width: 100%; }
@@ -473,8 +505,10 @@
       .nav-group-title small { display: none; }
 
       /* 批量操作条：贴屏幕两侧，可换行 */
-      .batch-bar { left: 12px; right: 12px; bottom: 16px; transform: translateY(100px); flex-wrap: wrap; justify-content: center; padding: 10px 12px; }
+      .batch-bar { left: 12px; right: 12px; bottom: 16px; transform: translateY(100px); flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px 10px; }
       .batch-bar.show { transform: none; }
+      .batch-bar .btn { padding: 6px 10px; }
+      .batch-progress { flex-basis: 100%; text-align: center; }
 
       /* 弹窗与提示 */
       .modal-overlay { padding: 12px; }
@@ -491,7 +525,7 @@
     <div class="brand">
       <img class="brand-logo" src="/app/moogo/logo.png" alt="" onerror="this.style.display='none'">
       <div>
-        <div class="brand-name">牛达 MooGo</div>
+        <div class="brand-name">MooGo导航</div>
         <div class="brand-sub">fnOS 一键导航</div>
       </div>
     </div>
@@ -566,8 +600,17 @@
         <input type="checkbox" class="switch" id="nav-new-visible" aria-label="新发现的服务默认显示在导航页" onchange="saveNewCardVisible(this)">
       </div>
 
-      <!-- 来源筛选 -->
-      <div class="filter-group" id="nav-source-filter" style="margin-bottom:18px"></div>
+      <!-- 来源筛选 + 搜索 -->
+      <div class="toolbar" style="margin-bottom:18px">
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input class="search-box" id="nav-search" placeholder="搜索名称 / 备注 / 端口 / 域名..." autocomplete="off" oninput="onNavSearch()">
+          <button class="search-clear" type="button" id="nav-search-clear" aria-label="清空搜索" title="清空" onclick="clearNavSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="filter-group" id="nav-source-filter"></div>
+      </div>
 
       <!-- 已显示 -->
       <div class="nav-group-title">
@@ -579,7 +622,7 @@
       <div class="table-wrap" id="nav-visible-wrap" style="margin-bottom:24px">
         <table class="port-table">
           <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-visible-tbody')" id="select-all-visible"></th><th>图标</th><th>端口 / 域名</th><th>名称</th><th>显示</th><th>点击</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody id="nav-visible-tbody"><tr><td colspan="9" class="empty-cell">加载中...</td></tr></tbody>
+          <tbody id="nav-visible-tbody"></tbody>
         </table>
       </div>
 
@@ -593,7 +636,7 @@
       <div class="table-wrap" id="nav-hidden-wrap">
         <table class="port-table">
           <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-hidden-tbody')" id="select-all-hidden"></th><th>图标</th><th>端口 / 域名</th><th>名称</th><th>显示</th><th>点击</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody id="nav-hidden-tbody"><tr><td colspan="9" class="empty-cell">加载中...</td></tr></tbody>
+          <tbody id="nav-hidden-tbody"></tbody>
         </table>
       </div>
     </div>
@@ -603,7 +646,7 @@
       <div class="page-head">
         <div>
           <div class="page-title">端口检测</div>
-          <div class="page-desc" id="scan-info">正在扫描端口...</div>
+          <div class="page-desc" id="scan-info">正在加载...</div>
         </div>
         <div class="page-actions">
           <button class="btn btn-primary" onclick="triggerPortScan()" id="btn-port-scan">
@@ -612,11 +655,14 @@
           </button>
         </div>
       </div>
-      <div class="stats" id="stats"><div class="loading"><div class="spinner"></div><div>正在扫描端口...</div></div></div>
+      <div class="stats" id="stats"></div>
       <div class="toolbar">
         <div class="search-wrap">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-          <input class="search-box" placeholder="搜索端口 / 进程 / 应用名..." oninput="filterTable()" id="search-input">
+          <input class="search-box" placeholder="搜索端口 / 进程 / 应用名 / 地址 / PID..." oninput="filterTable()" id="search-input">
+          <button class="search-clear" type="button" id="search-clear" aria-label="清空搜索" title="清空" onclick="clearPortSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
         </div>
         <div class="filter-group">
           <div class="filter-btn active" onclick="setFilter('all', this)">全部</div>
@@ -630,7 +676,7 @@
       <div class="table-wrap">
         <table class="port-table" id="port-table">
           <thead><tr><th>协议</th><th>地址</th><th>端口</th><th>进程</th><th>PID</th><th>来源</th><th>可达性</th><th>Web</th></tr></thead>
-          <tbody id="port-tbody"><tr><td colspan="8" class="empty-cell">正在加载...</td></tr></tbody>
+          <tbody id="port-tbody"></tbody>
         </table>
       </div>
     </div>
@@ -643,7 +689,7 @@
           <div class="page-desc" id="apps-info">正在加载...</div>
         </div>
       </div>
-      <div class="app-list" id="app-list"><div class="loading"><div class="spinner"></div><div>正在加载...</div></div></div>
+      <div class="app-list" id="app-list"></div>
     </div>
 
     <!-- 访问安全 -->
@@ -705,12 +751,13 @@
   </div>
 
   <!-- 批量操作悬浮条 -->
-  <div class="batch-bar" id="batch-toolbar">
+  <div class="batch-bar" id="batch-toolbar" role="region" aria-live="polite">
     <span style="font-size:13px;margin-right:6px">已选 <span class="batch-count" id="batch-count">0</span> 项</span>
-    <button class="btn btn-sm" onclick="batchVisible(true)">批量显示</button>
-    <button class="btn btn-sm" onclick="batchVisible(false)">批量隐藏</button>
-    <button class="btn btn-sm btn-danger" onclick="batchDelete()">批量删除</button>
-    <button class="btn btn-sm" onclick="clearBatch()">取消选择</button>
+    <button class="btn btn-sm" type="button" onclick="batchVisible(true)">批量显示</button>
+    <button class="btn btn-sm" type="button" onclick="batchVisible(false)">批量隐藏</button>
+    <button class="btn btn-sm btn-danger" type="button" onclick="batchDelete()">批量删除</button>
+    <span class="batch-progress" id="batch-progress"></span>
+    <button class="btn btn-sm" type="button" onclick="clearBatch()">取消选择</button>
   </div>
 
   <!-- 编辑弹窗 -->
@@ -888,18 +935,81 @@
       setTimeout(function() { el.remove(); }, 3000);
     }
 
+    // ===== 加载状态 =====
+    // 初次加载显示骨架屏；之后重新拉取时保留原内容，只在副标题处显示转圈。
+    // 失败时显示原因和重试按钮（data-retry 对应 window 上的函数名）
+    var loadState = {nav: 'idle', ports: 'idle', apps: 'idle'};
+    var SKELETON_ROWS = 6;
+    function busyDesc(id, text) { setDesc(id, text, true); }
+
+    function retryButton(fnName) {
+      return '<button class="btn btn-sm" type="button" data-retry="' + fnName + '">重试</button>';
+    }
+
+    function skeletonRows(colspan, widths) {
+      var html = '';
+      for (var i = 0; i < SKELETON_ROWS; i++) {
+        var cells = '';
+        for (var j = 0; j < colspan; j++) {
+          var w = widths[j % widths.length];
+          cells += '<td>' + (w ? '<span class="sk" style="width:' + w + '"></span>' : '') + '</td>';
+        }
+        html += '<tr class="sk-row">' + cells + '</tr>';
+      }
+      return html;
+    }
+    var NAV_SK_WIDTHS = [null, '22px', '64px', '140px', '38px', '28px', '52px', '40px', '72px'];
+    var PORT_SK_WIDTHS = ['52px', '70px', '36px', '90px', '40px', '90px', '44px', '60px'];
+
+    function renderSkeletons() {
+      var navSk = skeletonRows(9, NAV_SK_WIDTHS);
+      document.getElementById('nav-visible-tbody').innerHTML = navSk;
+      document.getElementById('nav-hidden-tbody').innerHTML = navSk;
+      document.getElementById('nav-info').textContent = '正在加载...';
+      document.getElementById('stats').innerHTML = Array.apply(null, Array(8)).map(function() {
+        return '<div class="stat-card sk-card"><span class="sk"></span><span class="sk-gap"><span class="sk" style="width:70%"></span><span class="sk" style="width:45%;height:9px"></span></span></div>';
+      }).join('');
+      document.getElementById('port-tbody').innerHTML = skeletonRows(8, PORT_SK_WIDTHS);
+      document.getElementById('scan-info').textContent = '正在加载...';
+      document.getElementById('app-list').innerHTML = Array.apply(null, Array(6)).map(function() {
+        return '<div class="app-card sk-card"><span class="sk" style="width:46px;height:46px;border-radius:12px"></span><span class="sk-gap"><span class="sk" style="width:80%"></span><span class="sk" style="width:60%;height:10px"></span></span></div>';
+      }).join('');
+    }
+
+    document.addEventListener('click', function(e) {
+      var btn = e.target.closest('button[data-retry]');
+      if (btn) window[btn.getAttribute('data-retry')]();
+    });
+
+    function errorCell(colspan, msg, retryFn) {
+      return '<tr><td colspan="' + colspan + '" class="empty-cell load-error"><span style="color:var(--danger)">' + esc(msg) + '</span>' + retryButton(retryFn) + '</td></tr>';
+    }
+    function errorBlock(msg, retryFn) {
+      return '<div class="loading load-error"><span style="color:var(--danger)">' + esc(msg) + '</span>' + retryButton(retryFn) + '</div>';
+    }
+
+    // 副标题：文字 + 可选的刷新转圈
+    function setDesc(id, text, spinning) {
+      document.getElementById(id).innerHTML = esc(text) + (spinning ? '<span class="mini-spin"></span>' : '');
+    }
+
     // ===== 端口 =====
     async function loadPorts() {
+      var first = loadState.ports !== 'ready';
+      if (first) { renderSkeletons(); } else { busyDesc('scan-info', '正在刷新...'); }
       try {
         var data = await fetchJSON(API_BASE + '/api/ports');
         portData = data;
+        loadState.ports = 'ready';
         renderStats(data.summary || {});
         renderPorts(data.ports || []);
         document.getElementById('badge-ports').textContent = (data.summary || {}).total || 0;
-        document.getElementById('scan-info').textContent = '上次扫描: ' + (data.scan_time || 'N/A') + ' · 共 ' + ((data.summary || {}).total || 0) + ' 个监听端口';
+        setDesc('scan-info', '上次扫描: ' + (data.scan_time || 'N/A') + ' · 共 ' + ((data.summary || {}).total || 0) + ' 个监听端口');
       } catch(e) {
-        document.getElementById('stats').innerHTML = '<div class="loading" style="color:var(--danger)">' + esc('端口数据加载失败：' + (e.message || e)) + '</div>';
-        document.getElementById('scan-info').textContent = '加载失败';
+        loadState.ports = 'error';
+        document.getElementById('stats').innerHTML = errorBlock('端口数据加载失败：' + (e.message || e), 'loadPorts');
+        setDesc('scan-info', '加载失败');
+        document.getElementById('port-tbody').innerHTML = errorCell(8, '端口列表加载失败', 'loadPorts');
       }
     }
 
@@ -948,17 +1058,21 @@
     var SCAN_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
 
     async function loadNav() {
+      var first = loadState.nav !== 'ready';
+      if (first) { busyDesc('nav-info', '正在加载...'); } else { busyDesc('nav-info', '正在刷新...'); }
       try {
         var json = await fetchJSON(API_BASE + '/api/nav/config');
         navData = json.data;
+        loadState.nav = 'ready';
         var items = navData.items || [];
         var visibleCount = items.filter(function(i) { return i.visible !== false; }).length;
         document.getElementById('badge-nav').textContent = items.length;
-        document.getElementById('nav-info').textContent = '共 ' + items.length + ' 个卡片 · 已显示 ' + visibleCount + ' · 未显示 ' + (items.length - visibleCount);
         document.getElementById('nav-new-visible').checked = !!navData.new_card_visible;
         renderNavTable(items);
+        document.getElementById('nav-info').innerHTML = '共 ' + items.length + ' 个卡片 · 已显示 ' + visibleCount + ' · 未显示 ' + (items.length - visibleCount);
       } catch(e) {
-        document.getElementById('nav-visible-tbody').innerHTML = '<tr><td colspan="9" class="empty-cell" style="color:var(--danger)!important">' + esc('卡片加载失败：' + (e.message || e)) + '</td></tr>';
+        loadState.nav = 'error';
+        document.getElementById('nav-visible-tbody').innerHTML = errorCell(9, '卡片加载失败：' + (e.message || e), 'loadNav');
         document.getElementById('nav-hidden-tbody').innerHTML = '';
         document.getElementById('nav-info').textContent = '加载失败';
       }
@@ -1034,6 +1148,7 @@
       if (!portData) return;
       var apps = portData.fnos_apps || [];
       var docker = portData.docker || [];
+      loadState.apps = 'ready';
       document.getElementById('badge-apps').textContent = apps.length + docker.length;
       renderApps(apps, docker);
       document.getElementById('apps-info').textContent = '飞牛应用 ' + apps.length + ' 个 · Docker 容器 ' + docker.length + ' 个';
@@ -1114,14 +1229,42 @@
 
     function filterTable() {
       var q = (document.getElementById('search-input').value || '').toLowerCase();
+      var shown = 0;
       document.querySelectorAll('#port-tbody tr').forEach(function(tr) {
         var text = tr.textContent.toLowerCase();
         var fk = tr.dataset.filter;
         var matchFilter = currentFilter === 'all' || fk === currentFilter ||
           (currentFilter === 'external' && tr.querySelector('.badge-external')) ||
           (currentFilter === 'docker' && (fk === 'docker' || tr.querySelector('.badge-docker_proxy')));
-        tr.style.display = (matchFilter && text.indexOf(q) >= 0) ? '' : 'none';
+        var hit = matchFilter && text.indexOf(q) >= 0;
+        tr.style.display = hit ? '' : 'none';
+        if (hit) shown++;
       });
+      updateSearchClear('search-input', 'search-clear');
+      var tbody = document.getElementById('port-tbody');
+      var old = tbody.querySelector('tr.no-match');
+      if (old) old.remove();
+      // 只在「已有数据但全部被筛掉」时提示，骨架屏和错误行不提示
+      if (loadState.ports === 'ready' && portData && (portData.ports || []).length && !shown) {
+        tbody.appendChild(noMatchRow(8, clearPortSearch));
+      }
+    }
+
+    function noMatchRow(colspan, clearFn) {
+      var tr = document.createElement('tr');
+      tr.className = 'no-match';
+      tr.innerHTML = '<td colspan="' + colspan + '" class="empty-cell load-error"><span>没有匹配的结果</span><button class="btn btn-sm" type="button">清除筛选</button></td>';
+      tr.querySelector('button').onclick = clearFn;
+      return tr;
+    }
+
+    function clearPortSearch() {
+      document.getElementById('search-input').value = '';
+      setFilter('all', document.querySelector('#view-ports .filter-btn'));
+    }
+
+    function updateSearchClear(inputId, clearId) {
+      document.getElementById(clearId).classList.toggle('show', !!document.getElementById(inputId).value);
     }
 
     // ===== 卡片管理 =====
@@ -1149,6 +1292,44 @@
       if (navData) renderNavTable(navData.items || []);
     });
 
+    var navSearch = '';
+
+    function navSearchKey(item) {
+      return [item.name, item.remark, item.host, item.url, item.folder, item.port].join(' ').toLowerCase();
+    }
+
+    function onNavSearch() {
+      navSearch = (document.getElementById('nav-search').value || '').trim().toLowerCase();
+      updateSearchClear('nav-search', 'nav-search-clear');
+      if (navData) renderNavTable(navData.items || []);
+    }
+
+    function clearNavSearch() {
+      document.getElementById('nav-search').value = '';
+      onNavSearch();
+      document.getElementById('nav-search').focus();
+    }
+
+    // 空状态里的「清除筛选」：同时清空搜索词和来源筛选
+    function resetNavFilter() {
+      document.getElementById('nav-search').value = '';
+      navSourceFilter = 'all';
+      renderNavSourceFilter();
+      onNavSearch();
+    }
+
+    // Esc 清空搜索；/ 或 Ctrl+K 聚焦到当前页的搜索框
+    document.addEventListener('keydown', function(e) {
+      var input = e.target;
+      if (e.key === 'Escape' && input.id === 'nav-search' && input.value) { clearNavSearch(); return; }
+      if (e.key === 'Escape' && input.id === 'search-input' && input.value) { clearPortSearch(); return; }
+      if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(input.tagName)) {
+        var box = document.getElementById('view-nav').classList.contains('active') ? 'nav-search' : 'search-input';
+        var el = document.getElementById(box);
+        if (el && el.offsetParent) { e.preventDefault(); el.focus(); }
+      }
+    });
+
     function renderNavTable(items) {
       // 扫描得到的卡片按端口排序；外部导入的书签排在后面，按导入顺序（即书签文件里的顺序）
       items.sort(function(a, b) {
@@ -1156,15 +1337,21 @@
         if (ai !== bi) return ai ? 1 : -1;
         return ai ? (a.seq || 0) - (b.seq || 0) : (a.port || 0) - (b.port || 0);
       });
-      var shown = navSourceFilter === 'all' ? items : items.filter(function(i) { return navSourceKey(i) === navSourceFilter; });
+      var shown = navSourceFilter === 'all' ? items.slice() : items.filter(function(i) { return navSourceKey(i) === navSourceFilter; });
+      if (navSearch) shown = shown.filter(function(i) { return navSearchKey(i).indexOf(navSearch) >= 0; });
       var visibleItems = shown.filter(function(i) { return i.visible !== false; });
       var hiddenItems = shown.filter(function(i) { return i.visible === false; });
       document.getElementById('nav-visible-count').textContent = visibleItems.length;
       document.getElementById('nav-hidden-count').textContent = hiddenItems.length;
       // 重渲染前记下已勾选的 id，渲染后恢复，切换显示开关时不会丢掉批量选择
       var selected = getSelectedIds();
-      renderNavGroup(visibleItems, 'nav-visible-tbody', '暂无已显示的卡片，在下方"未显示"中打开"显示"开关即可开启');
-      renderNavGroup(hiddenItems, 'nav-hidden-tbody', '暂无未显示的卡片');
+      // 搜索 / 筛选导致整组为空时，不显示「暂无卡片」，改为提示无匹配并可一键清除
+      var filtered = !!navSearch || navSourceFilter !== 'all';
+      var noMatch = filtered && shown.length === 0;
+      var noMatchText = '没有找到匹配的卡片';
+      var clearHtml = noMatch ? '<button class="btn btn-sm" type="button" onclick="resetNavFilter()">清除筛选</button>' : '';
+      renderNavGroup(visibleItems, 'nav-visible-tbody', noMatch ? noMatchText + clearHtml : '暂无已显示的卡片，在下方"未显示"中打开"显示"开关即可开启');
+      renderNavGroup(hiddenItems, 'nav-hidden-tbody', noMatch ? '' : '暂无未显示的卡片');
       if (selected.length) {
         document.querySelectorAll('.row-check').forEach(function(cb) {
           if (selected.indexOf(cb.value) >= 0) cb.checked = true;
@@ -1231,6 +1418,14 @@
       return ids;
     }
 
+    // 操作条按实际高度给页面底部让位，隐藏时归零。手机上换行后高度会变，所以每次都重新量
+    function layoutBatchBar() {
+      var bar = document.getElementById('batch-toolbar');
+      var pad = 0;
+      if (bar.classList.contains('show') && !bar.classList.contains('bar-off')) pad = bar.offsetHeight + 16;
+      document.documentElement.style.setProperty('--batch-pad', pad + 'px');
+    }
+
     function updateBatchBar() {
       var ids = getSelectedIds();
       var bar = document.getElementById('batch-toolbar');
@@ -1241,6 +1436,9 @@
       } else {
         bar.classList.remove('show');
       }
+      // 离开「卡片管理」时操作条不显示；选择仍保留，切回来后恢复
+      bar.classList.toggle('bar-off', !document.getElementById('view-nav').classList.contains('active'));
+      layoutBatchBar();
       ['nav-visible-tbody', 'nav-hidden-tbody'].forEach(function(tid) {
         var all = document.getElementById(tid).querySelectorAll('.row-check');
         var sel = document.getElementById(tid).querySelectorAll('.row-check:checked');
@@ -1258,15 +1456,30 @@
         box.checked = false;
         box.indeterminate = false;
       });
+      layoutBatchBar();
     }
 
-    // 逐个请求并统计成功 / 失败数；单个失败不中断其余项
+    var batchBusy = false;
+
+    // 逐个请求并统计成功 / 失败数；单个失败不中断其余项。处理期间操作条显示进度并禁用按钮
     async function forEachSelected(fn) {
       var ids = getSelectedIds();
-      if (!ids.length) return null;
+      if (!ids.length || batchBusy) return null;
+      batchBusy = true;
+      var bar = document.getElementById('batch-toolbar');
+      var prog = document.getElementById('batch-progress');
+      var countEl = document.getElementById('batch-count');
+      bar.classList.add('is-busy');
       var failed = 0;
-      for (var i = 0; i < ids.length; i++) {
-        try { await fn(ids[i]); } catch (e) { failed++; }
+      try {
+        for (var i = 0; i < ids.length; i++) {
+          prog.textContent = '处理中 ' + (i + 1) + ' / ' + ids.length;
+          try { await fn(ids[i]); } catch (e) { failed++; }
+        }
+      } finally {
+        batchBusy = false;
+        bar.classList.remove('is-busy');
+        prog.textContent = '';
       }
       return {total: ids.length, failed: failed};
     }
@@ -1279,6 +1492,7 @@
     }
 
     async function batchDelete() {
+      if (batchBusy) return;
       var ids = getSelectedIds();
       if (!ids.length) return;
       if (!(await askConfirm({
@@ -1803,12 +2017,19 @@
       }
     }
 
+    function appIconFallback(img) {
+      // 应用图标加载失败：退回显示名称首字
+      var box = img.parentNode;
+      box.textContent = box.getAttribute('data-ch') || '?';
+    }
+
     function renderApps(apps, docker) {
       var list = document.getElementById('app-list');
       var html = '';
       apps.forEach(function(app) {
         var ch = (app.display_name || app.appname || '?')[0].toUpperCase();
-        html += '<div class="app-card"><div class="app-card-icon">' + esc(ch) + '</div><div class="app-card-info"><div class="app-card-name">' + esc(app.display_name||app.appname) + '</div><div class="app-card-meta">' + esc(app.appname) + ' v' + esc(app.version||'?') + (app.service_port?' · 端口 '+esc(String(app.service_port)):'') + '</div></div><span class="app-card-tag">飞牛应用</span></div>';
+        var iconUrl = API_BASE + '/api/app-icon/' + encodeURIComponent(app.appname || '') + '?v=' + encodeURIComponent(app.version || '');
+        html += '<div class="app-card"><div class="app-card-icon" data-ch="' + esc(ch) + '"><img src="' + esc(iconUrl) + '" alt="" loading="lazy" onerror="appIconFallback(this)"></div><div class="app-card-info"><div class="app-card-name">' + esc(app.display_name||app.appname) + '</div><div class="app-card-meta">' + esc(app.appname) + ' v' + esc(app.version||'?') + (app.service_port?' · 端口 '+esc(String(app.service_port)):'') + '</div></div><span class="app-card-tag">飞牛应用</span></div>';
       });
       docker.forEach(function(dc) {
         var ch = (dc.name || '?')[0].toUpperCase();
@@ -1822,7 +2043,8 @@
       el.classList.add('active');
       document.querySelectorAll('.view').forEach(function(v) { v.classList.remove('active'); });
       document.getElementById('view-' + tab).classList.add('active');
-      if (tab === 'security') loadAccess();
+      if (tab === 'security' && accessState === null) loadAccess();
+      updateBatchBar();
     }
 
     // ===== 访问安全 =====
@@ -1833,7 +2055,8 @@
         accessState = await fetchJSON(API_BASE + '/api/access');
         renderAccess();
       } catch (e) {
-        document.getElementById('sec-status').innerHTML = '<span style="color:var(--danger)">' + esc('访问设置加载失败：' + (e.message || e)) + '</span>';
+        accessState = null;
+        document.getElementById('sec-status').innerHTML = '<span style="color:var(--danger)">' + esc('访问设置加载失败：' + (e.message || e)) + '</span>' + retryButton('loadAccess');
       }
     }
 
@@ -2210,6 +2433,7 @@
     saveAccess = withBusy('sec-save', saveAccess);
 
     // 初始化
+    window.addEventListener('resize', layoutBatchBar);
     loadNavUrl();
     renderNavSourceFilter();
     loadNav();
