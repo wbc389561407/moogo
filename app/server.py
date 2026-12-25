@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.23"
+APP_VERSION = "1.3.24"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")

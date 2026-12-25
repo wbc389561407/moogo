@@ -13,6 +13,30 @@
       --side-bg: #0f172a; --side-border: #1e293b; --side-text: #94a3b8; --side-active: #ffffff;
       --r: 12px; --r-sm: 8px; --shadow: 0 1px 2px rgba(15,23,42,0.04), 0 4px 16px rgba(15,23,42,0.04);
       --shadow-lg: 0 12px 40px rgba(15,23,42,0.14);
+      /* 以下为浅色专属色：表头/悬停底色、按钮悬停、开关关闭态、输入框、弹窗底栏、遮罩 */
+      --surface-2: #f8fafc; --btn-hover-bg: #fafbff; --btn-hover-border: #c7d2fe; --switch-off: #cbd5e1;
+      --input-bg: #fff; --foot-bg: #fafbfd; --overlay: rgba(15,23,42,0.5); --invert-border: transparent;
+      /* 徽标/图标的深色前景，浅色下压在淡色底上 */
+      --t-primary: #3730a3; --t-success: #047857; --t-success-2: #065f46; --t-warning: #b45309; --t-warning-2: #92400e; --t-purple: #5b21b6;
+      --icon-grad: linear-gradient(135deg, #c7d2fe, #a5b4fc); --icon-fg: #3730a3;
+      --icon-grad-docker: linear-gradient(135deg, #bae6fd, #7dd3fc); --icon-fg-docker: #0c4a6e;
+    }
+    /* ===== 深色模式：跟随系统（与登录页一致）===== */
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120; --card-bg: #111a2e; --text: #e2e8f0; --muted: #94a3b8; --light: #64748b;
+        --border: #25324a; --border-light: #1a2539; --primary-l: rgba(99,102,241,0.24);
+        --success-l: rgba(16,185,129,0.18); --warning-l: rgba(245,158,11,0.18); --danger-l: rgba(239,68,68,0.18); --purple-l: rgba(139,92,246,0.22);
+        --side-bg: #080d19; --side-border: #1a2539;
+        --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.25);
+        --shadow-lg: 0 12px 40px rgba(0,0,0,0.55);
+        --surface-2: #16213a; --btn-hover-bg: #182542; --btn-hover-border: var(--primary); --switch-off: #475569;
+        --input-bg: #0e1729; --foot-bg: #0e1729; --overlay: rgba(0,0,0,0.6); --invert-border: #334155;
+        --t-primary: #c7d2fe; --t-success: #6ee7b7; --t-success-2: #a7f3d0; --t-warning: #fcd34d; --t-warning-2: #fdba74; --t-purple: #d8b4fe;
+        --icon-grad: linear-gradient(135deg, rgba(99,102,241,0.45), rgba(99,102,241,0.25)); --icon-fg: #e0e7ff;
+        --icon-grad-docker: linear-gradient(135deg, rgba(56,189,248,0.45), rgba(56,189,248,0.25)); --icon-fg-docker: #e0f2fe;
+        color-scheme: dark;
+      }
     }
     * { margin:0; padding:0; box-sizing:border-box; }
     html, body { height:100%; }
@@ -22,6 +46,13 @@
       -webkit-font-smoothing: antialiased;
     }
     a { color: var(--primary); }
+    /* 键盘焦点：统一的主色描边（仅键盘操作时显示，鼠标点击不出现） */
+    :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .sidebar :focus-visible, .batch-bar :focus-visible { outline-color: #93c5fd; }
+    /* 侧边栏标签、筛选项、主按钮自带边框或渐变底，焦点描边单独声明，避免被自身样式盖掉 */
+    .tab:focus-visible, .filter-btn:focus-visible, .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .sidebar .tab:focus-visible { outline-color: #93c5fd; }
+    :focus:not(:focus-visible) { outline: none; }
     ::selection { background: var(--primary-l); }
 
     /* ===== 侧边栏 ===== */
@@ -38,7 +69,7 @@
     .brand-name { color: #fff; font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
     .brand-sub { font-size: 11px; color: #64748b; margin-top: 2px; letter-spacing: 0.5px; }
     .side-nav { padding: 14px 12px; display:flex; flex-direction:column; gap: 4px; flex:1; }
-    .side-nav-label { font-size: 11px; color: #475569; padding: 6px 12px 8px; letter-spacing: 1px; text-transform: uppercase; font-weight: 600; }
+    .side-nav-label { font-size: 11px; color: #64748b; padding: 6px 12px 8px; letter-spacing: 1px; text-transform: uppercase; font-weight: 600; }
     .tab {
       display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r-sm);
       cursor: pointer; color: var(--side-text); font-size: 14px; transition: all 0.15s; position: relative;
@@ -87,7 +118,7 @@
       border: 1px solid var(--border); background: var(--card-bg); cursor: pointer; font-size: 13px; font-weight: 500;
       color: var(--text); transition: all 0.15s; box-shadow: 0 1px 2px rgba(15,23,42,0.04); white-space: nowrap; text-decoration: none;
     }
-    .btn:hover { border-color: #c7d2fe; color: var(--primary); background: #fafbff; }
+    .btn:hover { border-color: var(--btn-hover-border); color: var(--primary); background: var(--btn-hover-bg); }
     .btn:active { transform: translateY(1px); }
     .btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-primary { background: linear-gradient(135deg, var(--primary), #38bdf8); color: #fff; border-color: transparent; box-shadow: 0 4px 14px rgba(79,110,247,0.3); }
@@ -95,6 +126,10 @@
     .btn-sm { padding: 4px 10px; font-size: 12px; box-shadow: none; }
     .btn-danger { color: var(--danger); }
     .btn-danger:hover { background: var(--danger-l); border-color: #fecaca; color: var(--danger); }
+    /* 进行中的按钮：图标旋转，宽度保持不变 */
+    .btn.is-busy { min-width: 0; }
+    .btn.is-busy svg { animation: btn-spin 0.9s linear infinite; }
+    @keyframes btn-spin { to { transform: rotate(360deg); } }
 
     /* ===== 统计卡片 ===== */
     .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-bottom: 18px; }
@@ -135,7 +170,7 @@
     /* ===== 卡片容器 & 表格 ===== */
     .table-wrap { background: var(--card-bg); border-radius: var(--r); border: 1px solid var(--border); overflow: hidden; box-shadow: var(--shadow); }
     .port-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    .port-table thead { background: #f8fafc; }
+    .port-table thead { background: var(--surface-2); }
     .port-table th {
       padding: 11px 14px; text-align: left; font-weight: 600; color: var(--muted); white-space: nowrap;
       border-bottom: 1px solid var(--border); font-size: 11.5px; letter-spacing: 0.3px;
@@ -143,9 +178,9 @@
     .port-table td { padding: 10px 14px; border-bottom: 1px solid var(--border-light); white-space: nowrap; vertical-align: middle; }
     .port-table tbody tr:last-child td { border-bottom: none; }
     .port-table tbody tr { transition: background 0.12s; }
-    .port-table tbody tr:hover { background: #f8fafc; }
+    .port-table tbody tr:hover { background: var(--surface-2); }
     .port-table input[type=checkbox]:not(.switch) { width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; }
-    .empty-cell { text-align: center; padding: 36px 20px !important; color: var(--light) !important; }
+    .empty-cell { text-align: center; padding: 36px 20px !important; color: var(--muted) !important; }
 
     /* 分组标题 */
     .nav-group-title { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
@@ -161,8 +196,9 @@
     /* 开关 */
     .switch {
       appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 22px;
-      background: #cbd5e1; position: relative; cursor: pointer; transition: background 0.2s; vertical-align: middle; outline: none;
+      background: var(--switch-off); position: relative; cursor: pointer; transition: background 0.2s; vertical-align: middle;
     }
+    .switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
     .switch::after {
       content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
       background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: transform 0.2s;
@@ -172,34 +208,34 @@
 
     /* 徽标 */
     .badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.3; }
-    .badge-external { background: var(--warning-l); color: #92400e; }
-    .badge-container { background: var(--primary-l); color: #3730a3; }
+    .badge-external { background: var(--warning-l); color: var(--t-warning-2); }
+    .badge-container { background: var(--primary-l); color: var(--t-primary); }
     .badge-local { background: var(--border-light); color: var(--muted); }
-    .badge-fnos_app { background: var(--success-l); color: #047857; }
-    .badge-docker { background: var(--primary-l); color: #3730a3; }
-    .badge-docker_proxy { background: var(--purple-l); color: #5b21b6; }
+    .badge-fnos_app { background: var(--success-l); color: var(--t-success); }
+    .badge-docker { background: var(--primary-l); color: var(--t-primary); }
+    .badge-docker_proxy { background: var(--purple-l); color: var(--t-purple); }
     .badge-system { background: var(--border-light); color: var(--muted); }
-    .badge-manual { background: var(--warning-l); color: #b45309; }
-    .badge-imported { background: var(--purple-l); color: #5b21b6; }
+    .badge-manual { background: var(--warning-l); color: var(--t-warning); }
+    .badge-imported { background: var(--purple-l); color: var(--t-purple); }
     .badge-new { background: var(--danger); color: #fff; }
-    .badge-normal { background: var(--success-l); color: #047857; }
+    .badge-normal { background: var(--success-l); color: var(--t-success); }
     .badge-offline { background: var(--border-light); color: var(--muted); }
     .badge-web { background: var(--success); color: #fff; text-decoration: none; }
     .badge-web:hover { background: #059669; }
     .proto-tag { font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 700; letter-spacing: 0.5px; }
-    .proto-tcp { background: var(--success-l); color: #047857; }
-    .proto-udp { background: var(--warning-l); color: #b45309; }
+    .proto-tcp { background: var(--success-l); color: var(--t-success); }
+    .proto-udp { background: var(--warning-l); color: var(--t-warning); }
     .owner-name { font-weight: 600; margin-top: 2px; }
     .owner-detail { color: var(--muted); font-size: 11px; margin-top: 1px; }
     .port-num { font-variant-numeric: tabular-nums; font-weight: 700; }
     .row-icon { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; display: block; }
     .row-icon-fallback {
-      width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #c7d2fe, #a5b4fc); color: #3730a3;
+      width: 30px; height: 30px; border-radius: 8px; background: var(--icon-grad); color: var(--icon-fg);
       display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
     }
     .tr-hidden td { color: var(--muted); }
     .tr-hidden .row-icon-fallback { background: var(--border-light); color: var(--muted); }
-    .row-folder { font-size: 11px; color: var(--light); margin-top: 1px; }
+    .row-folder { font-size: 11px; color: var(--muted); margin-top: 1px; }
 
     /* 书签导入预览 */
     .imp-summary { font-size: 13px; line-height: 1.8; margin-bottom: 12px; }
@@ -216,13 +252,13 @@
     .imp-row input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--primary); flex-shrink: 0; }
     .imp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .imp-host { color: var(--muted); font-size: 12px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .imp-row.dup .imp-name, .imp-row.dup .imp-host { color: var(--light); }
+    .imp-row.dup .imp-name, .imp-row.dup .imp-host { color: var(--muted); }
 
     /* 批量操作悬浮条 */
     .batch-bar {
       position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(80px);
       background: #0f172a; color: #fff; padding: 10px 12px 10px 18px; border-radius: 14px;
-      display: flex; align-items: center; gap: 8px; box-shadow: 0 16px 40px rgba(15,23,42,0.35);
+      display: flex; align-items: center; gap: 8px; box-shadow: 0 16px 40px rgba(15,23,42,0.35); border: 1px solid var(--invert-border);
       opacity: 0; pointer-events: none; transition: all 0.25s cubic-bezier(0.4,0,0.2,1); z-index: 150;
     }
     .batch-bar.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
@@ -233,7 +269,7 @@
 
     /* 扫描结果提示 */
     .scan-toast {
-      background: var(--success-l); border: 1px solid rgba(16,185,129,0.35); color: #065f46;
+      background: var(--success-l); border: 1px solid rgba(16,185,129,0.35); color: var(--t-success-2);
       padding: 10px 16px; border-radius: var(--r-sm); font-size: 13px; margin-bottom: 14px; display: none;
     }
 
@@ -245,19 +281,19 @@
     }
     .app-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(15,23,42,0.08); }
     .app-card-icon {
-      width: 46px; height: 46px; border-radius: 12px; background: linear-gradient(135deg, #c7d2fe, #a5b4fc); color: #3730a3;
+      width: 46px; height: 46px; border-radius: 12px; background: var(--icon-grad); color: var(--icon-fg);
       display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; flex-shrink: 0;
     }
-    .app-card-icon.docker { background: linear-gradient(135deg, #bae6fd, #7dd3fc); color: #0c4a6e; }
+    .app-card-icon.docker { background: var(--icon-grad-docker); color: var(--icon-fg-docker); }
     .app-card-info { flex: 1; min-width: 0; }
     .app-card-name { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .app-card-meta { font-size: 12px; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .app-card-tag { font-size: 10.5px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--success-l); color: #047857; flex-shrink: 0; }
-    .app-card-tag.docker { background: var(--primary-l); color: #3730a3; }
+    .app-card-tag { font-size: 10.5px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--success-l); color: var(--t-success); flex-shrink: 0; }
+    .app-card-tag.docker { background: var(--primary-l); color: var(--t-primary); }
 
     /* ===== 弹窗 ===== */
     .modal-overlay {
-      position: fixed; inset: 0; background: rgba(15,23,42,0.5); backdrop-filter: blur(4px); z-index: 200;
+      position: fixed; inset: 0; background: var(--overlay); backdrop-filter: blur(4px); z-index: 200;
       display: none; align-items: center; justify-content: center; padding: 20px;
     }
     .modal-overlay.show { display: flex; }
@@ -274,17 +310,17 @@
     }
     .modal-close:hover { background: var(--border-light); color: var(--text); }
     .modal-body { padding: 20px 24px; }
-    .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--border-light); background: #fafbfd; border-radius: 0 0 16px 16px; }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--border-light); background: var(--foot-bg); border-radius: 0 0 16px 16px; }
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
     .form-grid .full { grid-column: 1 / -1; }
     .field label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
     .field input, .field textarea {
       width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); font-size: 13.5px; outline: none;
-      color: var(--text); background: #fff; transition: border-color 0.15s, box-shadow 0.15s; font-family: inherit;
+      color: var(--text); background: var(--input-bg); transition: border-color 0.15s, box-shadow 0.15s; font-family: inherit;
     }
     .field textarea { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 12.5px; resize: vertical; line-height: 1.6; }
     .field input:focus, .field textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-l); }
-    .field small { display: block; font-size: 11px; color: var(--light); margin-top: 5px; }
+    .field small { display: block; font-size: 11px; color: var(--muted); margin-top: 5px; }
     .check-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--border-light); border-radius: var(--r-sm); font-size: 13px; cursor: pointer; }
 
     /* 访问安全 */
@@ -307,7 +343,7 @@
     .icon-edit { display: flex; align-items: center; gap: 16px; padding: 14px; margin-bottom: 18px; background: var(--border-light); border-radius: var(--r); border: 1px dashed var(--border); }
     .icon-edit.dragover { border-color: var(--primary); background: var(--primary-l); }
     .icon-preview {
-      width: 64px; height: 64px; border-radius: 14px; background: linear-gradient(135deg, #c7d2fe, #a5b4fc); color: #3730a3;
+      width: 64px; height: 64px; border-radius: 14px; background: var(--icon-grad); color: var(--icon-fg);
       display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; flex-shrink: 0; overflow: hidden;
       box-shadow: var(--shadow); cursor: pointer; position: relative;
     }
@@ -320,8 +356,8 @@
     .icon-info-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
     .icon-tag { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; background: var(--border-light); color: var(--muted); }
     .icon-tag.custom { background: var(--primary-l); color: var(--primary); }
-    .icon-tag.pending { background: var(--warning-l); color: #b45309; }
-    .icon-hint { font-size: 11.5px; color: var(--light); margin: 5px 0 8px; line-height: 1.5; }
+    .icon-tag.pending { background: var(--warning-l); color: var(--t-warning); }
+    .icon-hint { font-size: 11.5px; color: var(--muted); margin: 5px 0 8px; line-height: 1.5; }
     .icon-ops { display: flex; gap: 8px; flex-wrap: wrap; }
     /* 裁剪面板：选图后出现，拖动 / 缩放后点确定再上传 */
     .icon-crop { display: flex; gap: 14px; align-items: flex-start; margin: 12px 0 18px; padding-top: 12px; border-top: 1px dashed var(--border); flex-wrap: wrap; }
@@ -333,6 +369,22 @@
     .icon-crop-side input[type=range] { width: 100%; margin-bottom: 10px; }
     .icon-crop-side .icon-ops { margin-top: 10px; }
 
+    /* ===== 确认弹窗（代替浏览器自带 confirm）===== */
+    #confirm-overlay { z-index: 220; }
+    #confirm-overlay .modal { width: 400px; }
+    .confirm-body { display: flex; gap: 14px; align-items: flex-start; }
+    .confirm-icon {
+      width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--danger-l); color: var(--danger);
+    }
+    .confirm-icon svg { width: 20px; height: 20px; }
+    .confirm-text { flex: 1; min-width: 0; padding-top: 2px; }
+    .confirm-title { font-size: 15px; font-weight: 700; line-height: 1.5; word-break: break-word; }
+    .confirm-desc { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.7; white-space: pre-line; word-break: break-word; }
+    .btn-danger-solid { background: var(--danger); color: #fff; border-color: transparent; box-shadow: 0 4px 14px rgba(239,68,68,0.28); }
+    .btn-danger-solid:hover { background: #dc2626; color: #fff; border-color: transparent; box-shadow: 0 6px 18px rgba(239,68,68,0.38); }
+
     /* ===== 通用 ===== */
     .loading { text-align: center; padding: 48px; color: var(--muted); font-size: 13px; grid-column: 1 / -1; }
     .spinner {
@@ -343,7 +395,7 @@
     .toast-wrap { position: fixed; top: 20px; right: 20px; z-index: 300; display: flex; flex-direction: column; gap: 8px; }
     .toast {
       background: #0f172a; color: #fff; padding: 11px 16px; border-radius: 10px; font-size: 13px;
-      box-shadow: var(--shadow-lg); animation: toast-in 0.25s ease; display: flex; align-items: center; gap: 10px; max-width: 360px;
+      box-shadow: var(--shadow-lg); border: 1px solid var(--invert-border); animation: toast-in 0.25s ease; display: flex; align-items: center; gap: 10px; max-width: 360px;
     }
     .toast.err { background: #7f1d1d; }
     @keyframes toast-in { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
@@ -353,7 +405,7 @@
     .ver-box .v { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .ver-box .l { font-size: 11px; color: var(--muted); margin-top: 2px; }
     .ver-box.new { background: var(--success-l); }
-    .ver-box.new .v { color: #047857; }
+    .ver-box.new .v { color: var(--t-success); }
     .ver-arrow { color: var(--light); font-size: 18px; }
     .release-notes { background: var(--border-light); border-radius: var(--r-sm); padding: 12px 14px; max-height: 150px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; line-height: 1.6; }
 
@@ -744,6 +796,25 @@
     </div>
   </div>
 
+  <!-- 确认弹窗：代替浏览器自带的 confirm -->
+  <div class="modal-overlay" id="confirm-overlay">
+    <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+      <div class="modal-body">
+        <div class="confirm-body">
+          <div class="confirm-icon" id="confirm-icon" aria-hidden="true"></div>
+          <div class="confirm-text">
+            <div class="confirm-title" id="confirm-title"></div>
+            <div class="confirm-desc" id="confirm-desc"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" id="confirm-cancel">取消</button>
+        <button class="btn btn-primary" type="button" id="confirm-ok">确定</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 更新弹窗 -->
   <div class="modal-overlay" id="update-overlay">
     <div class="modal" style="width:460px">
@@ -833,11 +904,23 @@
     }
 
     var portScanPoll = null;
+    var portScanBusy = false;
 
     async function triggerPortScan() {
+      // 正在扫描时不再重复启动。标记必须在第一个 await 之前同步设置，
+      // 否则连续点击会在等待网络时交错通过检查
+      if (portScanBusy) return;
+      portScanBusy = true;
       var btn = document.getElementById('btn-port-scan');
-      btn.textContent = '扫描中...';
+      btn.innerHTML = SCAN_ICON + '<span>扫描中...</span>';
+      btn.classList.add('is-busy');
       btn.disabled = true;
+      var restore = function() {
+        btn.innerHTML = SCAN_ICON + '扫描';
+        btn.classList.remove('is-busy');
+        btn.disabled = false;
+        portScanBusy = false;
+      };
       try {
         await fetch(API_BASE + '/api/ports/scan', {method: 'POST', credentials: 'same-origin'});
         portScanPoll = setInterval(async function() {
@@ -848,21 +931,18 @@
             if (s.status === 'done' || s.status === 'error') {
               clearInterval(portScanPoll);
               portScanPoll = null;
-              btn.innerHTML = SCAN_ICON + '扫描';
-              btn.disabled = false;
+              restore();
               if (s.status === 'error') showToast('扫描失败：' + (s.message || '未知错误'), 'err');
               await loadPorts();
             }
           } catch(e2) {
             clearInterval(portScanPoll);
             portScanPoll = null;
-            btn.innerHTML = SCAN_ICON + '扫描';
-            btn.disabled = false;
+            restore();
           }
         }, 1500);
       } catch(e) {
-        btn.innerHTML = SCAN_ICON + '扫描';
-        btn.disabled = false;
+        restore();
       }
     }
     var SCAN_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
@@ -899,12 +979,23 @@
     }
 
     var navScanPoll = null;
+    var navScanBusy = false;
     var NAV_SCAN_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>';
 
     async function triggerNavScan() {
+      // 正在扫描时不再重复启动。标记必须在第一个 await 之前同步设置
+      if (navScanBusy) return;
+      navScanBusy = true;
       var btn = document.getElementById('btn-nav-scan');
-      btn.textContent = '扫描中...';
+      btn.innerHTML = NAV_SCAN_ICON + '<span>扫描中...</span>';
+      btn.classList.add('is-busy');
       btn.disabled = true;
+      var restore = function() {
+        btn.innerHTML = NAV_SCAN_ICON + '扫描新服务';
+        btn.classList.remove('is-busy');
+        btn.disabled = false;
+        navScanBusy = false;
+      };
       try {
         await fetch(API_BASE + '/api/nav/scan', {method: 'POST', credentials: 'same-origin'});
         navScanPoll = setInterval(async function() {
@@ -915,8 +1006,7 @@
             if (s.status === 'done') {
               clearInterval(navScanPoll);
               navScanPoll = null;
-              btn.innerHTML = NAV_SCAN_ICON + '扫描新服务';
-              btn.disabled = false;
+              restore();
               if (s.new_count > 0) {
                 var el = document.getElementById('nav-scan-result');
                 el.textContent = '发现 ' + s.new_count + ' 个新服务' +
@@ -930,15 +1020,13 @@
             } else if (s.status === 'error') {
               clearInterval(navScanPoll);
               navScanPoll = null;
-              btn.innerHTML = NAV_SCAN_ICON + '扫描新服务';
-              btn.disabled = false;
+              restore();
               showToast('扫描失败', 'err');
             }
           } catch(e) {}
         }, 2000);
       } catch(e) {
-        btn.innerHTML = NAV_SCAN_ICON + '扫描新服务';
-        btn.disabled = false;
+        restore();
       }
     }
 
@@ -1049,7 +1137,7 @@
 
     function renderNavSourceFilter() {
       document.getElementById('nav-source-filter').innerHTML = NAV_SOURCE_FILTERS.map(function(f) {
-        return '<div class="filter-btn' + (navSourceFilter === f[0] ? ' active' : '') + '" data-source="' + f[0] + '">' + f[1] + '</div>';
+        return '<div class="filter-btn' + (navSourceFilter === f[0] ? ' active' : '') + '" role="button" tabindex="0" data-source="' + f[0] + '">' + f[1] + '</div>';
       }).join('');
     }
 
@@ -1193,7 +1281,11 @@
     async function batchDelete() {
       var ids = getSelectedIds();
       if (!ids.length) return;
-      if (!confirm('确定删除选中的 ' + ids.length + ' 个卡片？\n下次扫描到这些端口会重新出现。')) return;
+      if (!(await askConfirm({
+        title: '删除选中的 ' + ids.length + ' 个卡片？',
+        desc: '下次扫描到这些端口会重新出现。',
+        okText: '删除', danger: 'danger'
+      }))) return;
       var r = await forEachSelected(async function(id) {
         var data = await sendJSON(API_BASE + '/api/nav/delete', 'POST', {id: id});
         if (!data.ok) throw new Error(data.error || '删除失败');
@@ -1575,7 +1667,11 @@
       var item = navData && navData.items.find(function(i) { return i.id === id; });
       var userCard = item && (item.source_type === 'manual' || item.source_type === 'imported');
       var tip = userCard ? '删除后无法恢复。' : '下次扫描到该端口会重新出现。';
-      if (!confirm('确定删除「' + name + '」？\n' + tip)) return;
+      if (!(await askConfirm({
+        title: '删除「' + name + '」？',
+        desc: tip,
+        okText: '删除', danger: 'danger'
+      }))) return;
       try {
         var data = await sendJSON(API_BASE + '/api/nav/delete', 'POST', {id: id});
         if (!data.ok) throw new Error(data.error || '删除失败');
@@ -1789,6 +1885,18 @@
       }
     }
 
+    // 保存类按钮防重复点击：从点击那一刻起禁用（包括确认弹窗打开期间），
+    // 无论函数从哪条路径返回都恢复。正在执行时再次点击直接忽略。
+    function withBusy(btnId, fn) {
+      return async function() {
+        var btn = document.getElementById(btnId);
+        if (btn.disabled) return;
+        btn.disabled = true;
+        try { return await fn.apply(this, arguments); }
+        finally { btn.disabled = false; }
+      };
+    }
+
     async function saveSecret() {
       var secret = document.getElementById('sec-secret').value.trim();
       // 上次加载时的路径可能是旧版本在向导里填的任意字符，统一去掉首尾空白后再比较
@@ -1797,19 +1905,21 @@
         showToast('安全入口路径没有变化');
         return;
       }
-      var msg;
+      var msg, title, danger = false;
       if (secret === '') {
-        msg = '关闭安全入口后，局域网内的任何设备都可以直接打开导航页';
+        title = '关闭安全入口？';
+        msg = '关闭后，局域网内的任何设备都可以直接打开导航页';
         msg += (accessState && accessState.password_enabled) ? '（仍需输入安全密码）' : '';
-        msg += '。\n\n确定关闭吗？';
+        msg += '。';
+        danger = true;
       } else if (oldSecret !== '') {
-        msg = '修改后旧链接立即失效，所有设备（包括已输入安全密码的设备）都需要用新地址重新访问。\n\n确定修改吗？';
+        title = '修改安全入口？';
+        msg = '修改后旧链接立即失效，所有设备（包括已输入安全密码的设备）都需要用新地址重新访问。';
       } else {
-        msg = '启用后需访问 http://IP:端口/' + secret + ' 才能打开导航页。\n\n确定启用吗？';
+        title = '启用安全入口？';
+        msg = '启用后需访问 http://IP:端口/' + secret + ' 才能打开导航页。';
       }
-      if (!confirm(msg)) return;
-      var btn = document.getElementById('sec-secret-save');
-      btn.disabled = true;
+      if (!(await askConfirm({title: title, desc: msg, danger: danger ? 'danger' : false, okText: title.replace('？', '')}))) return;
       try {
         var data = await sendJSON(API_BASE + '/api/access', 'POST', {secret_path: secret});
         if (!data.ok) throw new Error(data.error || '保存失败');
@@ -1819,8 +1929,6 @@
         showToast(secret ? '已保存，安全入口已更新' : '已关闭安全入口');
       } catch (e) {
         showToast(e.message || '保存失败', 'err');
-      } finally {
-        btn.disabled = false;
       }
     }
 
@@ -1833,12 +1941,18 @@
         document.getElementById('sec-password').focus();
         return;
       }
-      if (!enabled && accessState && accessState.password_enabled &&
-          !confirm('关闭后，局域网内的任何设备都可以直接打开导航页，不再需要安全密码。\n\n确定关闭吗？')) {
-        return;
+      if (!enabled && accessState && accessState.password_enabled) {
+        var okOff = await askConfirm({
+          title: '关闭安全密码？',
+          desc: '关闭后，局域网内的任何设备都可以直接打开导航页，不再需要安全密码。',
+          okText: '关闭', danger: 'danger'
+        });
+        if (!okOff) {
+          // 用户取消：把开关拨回「开启」
+          document.getElementById('sec-enabled').checked = true;
+          return;
+        }
       }
-      var btn = document.getElementById('sec-save');
-      btn.disabled = true;
       try {
         var data = await sendJSON(API_BASE + '/api/access', 'POST', {password_enabled: enabled, password: pwd || null});
         if (!data.ok) throw new Error(data.error || '保存失败');
@@ -1847,14 +1961,16 @@
         showToast('已保存，立即生效');
       } catch (e) {
         showToast(e.message || '保存失败', 'err');
-      } finally {
-        btn.disabled = false;
       }
     }
 
     async function logoutAll() {
       if (!accessState) return;
-      if (!confirm('所有设备都需要重新输入安全密码才能打开导航页，确定继续吗？')) return;
+      if (!(await askConfirm({
+        title: '退出所有设备？',
+        desc: '所有设备都需要重新输入安全密码才能打开导航页。',
+        okText: '全部退出', danger: 'danger'
+      }))) return;
       try {
         var data = await sendJSON(API_BASE + '/api/access', 'POST', {password_enabled: !!accessState.password_enabled, logout_all: true});
         if (!data.ok) throw new Error(data.error || '操作失败');
@@ -2030,6 +2146,39 @@
       } catch(e) {}
     }
 
+    // 页面内确认弹窗：返回 Promise，用户点「确定」resolve(true)，取消 / 点遮罩 / Esc resolve(false)
+    // opt: { title, desc, okText, danger }；文字一律用 textContent 写入，不拼接 HTML
+    var __confirmResolve = null;
+    function askConfirm(opt) {
+      var ov = document.getElementById('confirm-overlay');
+      // 上一个确认框还没关时，视为取消
+      if (__confirmResolve) { __confirmResolve(false); __confirmResolve = null; }
+      document.getElementById('confirm-title').textContent = opt.title || '确定执行此操作吗？';
+      document.getElementById('confirm-desc').textContent = opt.desc || '';
+      var ok = document.getElementById('confirm-ok');
+      ok.textContent = opt.okText || '确定';
+      ok.classList.toggle('btn-danger-solid', !!(opt.danger && opt.danger !== 'primary'));
+      ok.classList.toggle('btn-primary', !(opt.danger && opt.danger !== 'primary'));
+      var icon = document.getElementById('confirm-icon');
+      icon.innerHTML = opt.danger && opt.danger !== 'primary'
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+      ov.classList.add('show');
+      setTimeout(function() { ok.focus(); }, 0);
+      return new Promise(function(resolve) { __confirmResolve = resolve; });
+    }
+    function closeConfirm(result) {
+      var ov = document.getElementById('confirm-overlay');
+      if (!ov.classList.contains('show')) return;
+      ov.classList.remove('show');
+      if (__confirmResolve) { __confirmResolve(!!result); __confirmResolve = null; }
+    }
+    document.getElementById('confirm-ok').addEventListener('click', function() { closeConfirm(true); });
+    document.getElementById('confirm-cancel').addEventListener('click', function() { closeConfirm(false); });
+    document.getElementById('confirm-overlay').addEventListener('click', function(e) {
+      if (e.target === this) closeConfirm(false);
+    });
+
     // 点击遮罩或按 Esc 关闭弹窗
     ['modal-overlay', 'update-overlay'].forEach(function(id) {
       var ov = document.getElementById(id);
@@ -2037,10 +2186,28 @@
     });
     document.addEventListener('keydown', function(e) {
       if (e.key === 'Escape') {
+        if (document.getElementById('confirm-overlay').classList.contains('show')) { closeConfirm(false); return; }
         document.getElementById('modal-overlay').classList.remove('show');
         document.getElementById('update-overlay').classList.remove('show');
       }
     });
+
+    // 用 div 模拟的可点击元素（侧边栏标签、筛选项、版本号、图标预览）支持键盘：Tab 可选中，回车 / 空格等同点击。
+    // 卡片管理页的筛选项每次点击都会重新生成，由 renderNavSourceFilter 生成时自带 tabindex；这里处理页面上的静态元素。
+    document.querySelectorAll('.tab, .filter-btn, .hero-version, .icon-preview').forEach(function(el) {
+      el.setAttribute('tabindex', '0');
+      el.setAttribute('role', el.classList.contains('tab') ? 'tab' : 'button');
+    });
+    document.addEventListener('keydown', function(e) {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.tab, .filter-btn, .hero-version, .icon-preview')) {
+        e.preventDefault();
+        e.target.click();
+      }
+    });
+
+    // 两个保存按钮：点击后立即禁用，防止确认弹窗打开期间或请求进行中重复点击
+    saveSecret = withBusy('sec-secret-save', saveSecret);
+    saveAccess = withBusy('sec-save', saveAccess);
 
     // 初始化
     loadNavUrl();

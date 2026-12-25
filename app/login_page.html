@@ -28,10 +28,14 @@
     width: 100%; height: 44px; padding: 0 14px; font-size: 16px; color: var(--text);
     background: transparent; border: 1px solid var(--border); border-radius: 10px; outline: none;
   }
-  input[type=password]:focus { border-color: var(--primary); }
+  input[type=password]:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,110,247,0.18); }
+  input[type=password]:focus-visible, button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  button { transition: opacity 0.15s, filter 0.15s; }
+  button:hover:not(:disabled) { filter: brightness(1.05); }
   button {
     width: 100%; height: 44px; margin-top: 12px; border: 0; border-radius: 10px; cursor: pointer;
-    background: var(--primary); color: #fff; font-size: 15px; font-weight: 600;
+    background: linear-gradient(135deg, var(--primary), #38bdf8); color: #fff; font-size: 15px; font-weight: 600;
+    box-shadow: 0 4px 14px rgba(79,110,247,0.3);
     font-family: inherit; transition: opacity 0.15s;
   }
   button:disabled { opacity: 0.6; cursor: default; }
