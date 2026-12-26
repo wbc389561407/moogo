@@ -519,10 +519,15 @@
       .empty-cell { border-bottom: none !important; padding: 28px 16px !important; }
       .port-table input[type=checkbox]:not(.switch) { width: 20px; height: 20px; }
 
-      /* 卡片表（9 列）：第一行 选择框 | 图标 | 名称 | 显示开关；第二行 端口；第三行 来源 + 状态；第四行 操作按钮 */
-      #nav-visible-wrap tr, #nav-hidden-wrap tr { grid-template-columns: 20px 30px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
+      /* 卡片表（9 列）：第一行 选择框 | 图标 | 名称 | 显示开关；第二行 端口；第三行 来源 + 状态；第四行 操作按钮
+         图标列在手机上加宽（56px），图标纵向居中，与名称 / 端口 / 徽标三行对齐 */
+      #nav-visible-wrap tr, #nav-hidden-wrap tr { grid-template-columns: 20px 56px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; }
       #nav-visible-wrap td:nth-child(1), #nav-hidden-wrap td:nth-child(1) { grid-area: 1 / 1 / 5 / 2; align-self: start; padding-top: 4px; }
-      #nav-visible-wrap td:nth-child(2), #nav-hidden-wrap td:nth-child(2) { grid-area: 1 / 2 / 5 / 3; align-self: start; }
+      #nav-visible-wrap td:nth-child(2), #nav-hidden-wrap td:nth-child(2) { grid-area: 1 / 2 / 4 / 3; align-self: center; }
+      #nav-visible-wrap .row-icon, #nav-hidden-wrap .row-icon,
+      #nav-visible-wrap .row-icon-fallback, #nav-hidden-wrap .row-icon-fallback { width: 56px; height: 56px; border-radius: 14px; }
+      #nav-visible-wrap .row-icon-fallback, #nav-hidden-wrap .row-icon-fallback { font-size: 22px; }
+      #nav-visible-wrap tr.tr-hidden .row-icon, #nav-hidden-wrap tr.tr-hidden .row-icon { opacity: 0.55; }
       #nav-visible-wrap td:nth-child(3), #nav-hidden-wrap td:nth-child(3),
       #nav-visible-wrap td:nth-child(4), #nav-hidden-wrap td:nth-child(4) { max-width: none !important; overflow: visible !important; white-space: normal; word-break: break-word; }
       #nav-visible-wrap td:nth-child(3), #nav-hidden-wrap td:nth-child(3) { grid-area: 2 / 3 / 3 / 5; color: var(--muted); font-size: 12px; }
@@ -536,7 +541,7 @@
       /* 骨架屏行：手机上列数不同，只显示前几个占位 */
       .sk-row td { display: none; }
       .sk-row td:nth-child(1), .sk-row td:nth-child(2), .sk-row td:nth-child(4) { display: block; grid-area: auto; padding: 0 !important; }
-      .sk-row { grid-template-columns: 20px 30px 1fr; }
+      .sk-row { grid-template-columns: 20px 56px 1fr; }
 
       /* 端口表（8 列）：第一行 协议 | 端口 | 进程 | Web；第二行 来源 | 可达性 */
       #port-table tr { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "proto port proc web" "src src reach reach"; gap: 6px 10px; }
