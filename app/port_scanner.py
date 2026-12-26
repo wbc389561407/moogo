@@ -780,6 +780,53 @@ def _extract_title_from_data(data):
 
 
 # ============================================================
+# 8b. 挂在飞牛主页端口下的飞牛应用（不单独监听端口）
+# ============================================================
+
+# 复用飞牛主页端口的飞牛应用：appname -> 页面路径
+# 这些应用没有自己的监听端口，页面由飞牛主页（nginx 80/443）按路径转发，
+# 仅靠端口扫描发现不了。
+FNOS_PATH_APPS = {
+    "trim.music": "/music",
+}
+
+# 本次扫描得到的飞牛主页卡片，供挂在它下面的飞牛应用复用地址（由 get_nav_items 填充）
+_fnos_home = None
+
+
+def _fnos_path_app_items():
+    """已安装、且飞牛主页在线时，为挂在其端口下的飞牛应用生成卡片
+
+    判断依据是「飞牛应用」列表里是否有该应用（root 采集进程读取 /var/apps/）；
+    地址直接复用飞牛主页卡片的协议和端口，后面加上应用路径。不单独请求该路径。
+    """
+    items = []
+    apps = _scan_fnos_apps()
+    home = _fnos_home
+    if not home or not home.get("url"):
+        return items
+    for appname, path in FNOS_PATH_APPS.items():
+        info = apps.get(appname)
+        if not info:
+            continue
+        items.append({
+            "name": info.get("display_name") or _APPNAME_CN_MAP.get(appname, appname),
+            "url": home["url"].rstrip("/") + path,
+            "title": None,
+            "icon": info.get("icon"),
+            "port": home["port"],
+            "ports": [home["port"]],
+            "owner_type": "fnos_app",
+            "detail": f"飞牛应用 · {appname}",
+            "http_status": home.get("http_status", 200),
+            "endpoints": [ep.rstrip("/") + path for ep in (home.get("endpoints") or [home["url"]])],
+            "item_id": "svc_" + appname,
+            "appname": appname,
+        })
+    return items
+
+
+# ============================================================
 # 8. 主扫描入口（带缓存）
 # ============================================================
 
@@ -1080,7 +1127,10 @@ def get_nav_items():
 
     # 按端口号排序输出
     nav_items.sort(key=lambda x: x["port"])
-    return nav_items
+    # 挂在飞牛主页端口下的飞牛应用（如飞牛音乐）：复用飞牛主页卡片的地址
+    global _fnos_home
+    _fnos_home = next((it for it in nav_items if it.get("name") == "飞牛 fnOS"), None)
+    return nav_items + _fnos_path_app_items()
 
 
 def _get_nas_ip():

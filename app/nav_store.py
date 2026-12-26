@@ -583,7 +583,9 @@ def _raw_to_nav_item(raw, now=None, seq=0, visible=True):
     if not endpoints:
         endpoints = [url] if url else []
     return {
-        "id": f"port_{raw['port']}",
+        # 扫描卡片默认 ID 为 port_<端口>；挂在飞牛主页端口下的应用（如飞牛音乐）
+        # 与飞牛主页端口相同，用采集端给定的固定 ID（svc_<appname>）避免冲突
+        "id": raw.get("item_id") or f"port_{raw['port']}",
         "port": raw["port"],
         "ports": raw.get("ports", [raw["port"]]),  # 所有端口（合并场景）
         "protocol": "https" if url.startswith("https") else "http",
@@ -624,8 +626,10 @@ def scan_and_merge():
 
     # get_nav_items() 从刚刷新的缓存中读取 Web 探测结果
     raw_items = port_scanner.get_nav_items()
-    raw_by_port = {item["port"]: item for item in raw_items}
+    # 挂在飞牛主页端口下的飞牛应用（如飞牛音乐）与飞牛主页端口相同，按固定 ID 单独比对
+    raw_by_port = {item["port"]: item for item in raw_items if not item.get("item_id")}
     current_ports = set(raw_by_port.keys())
+    raw_by_id = {item["item_id"]: item for item in raw_items if item.get("item_id")}
 
     with _file_lock:
         data = load_nav_data()
@@ -639,8 +643,11 @@ def scan_and_merge():
             # 外部导入的书签不占用端口：它的端口只是网址里的端口号（多半是 443/80），
             # 不能因此让同一端口上的真实服务不被加入。手动创建的卡片仍占用其端口，
             # 避免扫描再生成一张 ID 相同（port_<端口>）的卡片。
+            # 挂在飞牛主页端口下的飞牛应用（卡片 ID 以 svc_ 开头）同样不占端口。
             existing_ports = {item.get("port") for item in data["items"]
-                              if item.get("source_type") != SOURCE_IMPORTED}
+                              if item.get("source_type") != SOURCE_IMPORTED
+                              and not str(item.get("id", "")).startswith("svc_")}
+            existing_ids = {item.get("id") for item in data["items"]}
             now = time.strftime("%Y-%m-%dT%H:%M:%S")
             new_count = 0
             new_items_to_fetch = []
@@ -658,9 +665,31 @@ def scan_and_merge():
                     new_count += 1
                     new_items_to_fetch.append(nav_item)
 
+            # 挂在飞牛主页端口下的飞牛应用（如飞牛音乐）：按固定 ID 判断是否加入 / 更新 / 离线
+            for item_id, raw in raw_by_id.items():
+                if item_id not in existing_ids:
+                    nav_item = _raw_to_nav_item(raw, now, seq=next_seq, visible=new_visible)
+                    next_seq += 1
+                    nav_item["status"] = "new"
+                    data["items"].append(nav_item)
+                    new_count += 1
+                    new_items_to_fetch.append(nav_item)
+
             # 更新已有端口信息（仅扫描得到的卡片）
             for item in scanned_items:
-                if item.get("port") in raw_by_port:
+                if item.get("id") in raw_by_id:
+                    # 地址跟随飞牛主页（端口、http/https 可能变化）
+                    raw = raw_by_id[item["id"]]
+                    item["url"] = raw.get("url", item.get("url"))
+                    item["endpoints"] = raw.get("endpoints") or [item["url"]]
+                    item["port"] = raw.get("port", item.get("port"))
+                    item["ports"] = raw.get("ports") or [item["port"]]
+                    item["protocol"] = "https" if item["url"].startswith("https") else "http"
+                    if raw.get("name"):
+                        item["name"] = raw["name"]
+                    item["source_type"] = "fnos_app"
+                    item["source_detail"] = raw.get("detail", item.get("source_detail", ""))
+                if item.get("port") in raw_by_port and not str(item.get("id", "")).startswith("svc_"):
                     raw = raw_by_port[item["port"]]
                     # 记录旧的 source_detail，用于判断归属是否变化
                     old_source_detail = item.get("source_detail", "")
@@ -700,6 +729,13 @@ def scan_and_merge():
             # 标记离线：不在本次扫描结果里的卡片标记为离线
             # 手动创建 / 外部导入的卡片不参与离线判定
             for item in scanned_items:
+                # 挂在飞牛主页端口下的飞牛应用：ID 不在本次结果里（应用卸载或主页离线）即离线
+                if str(item.get("id", "")).startswith("svc_"):
+                    if item["id"] in raw_by_id:
+                        item["status"] = "normal"
+                    elif item["status"] != "new":
+                        item["status"] = "offline"
+                    continue
                 if item.get("port") not in current_ports and item["status"] != "new":
                     item["status"] = "offline"
                 elif item.get("port") in current_ports and item["status"] == "offline":
@@ -1159,8 +1195,11 @@ def delete_item(item_id):
                 icons_to_clean = set()
                 if deleted_item.get("id"):
                     icons_to_clean.add(_icon_path(deleted_item["id"]))
-                for p in deleted_item.get("ports", []) or []:
-                    icons_to_clean.add(_icon_path(f"port_{p}"))
+                # 挂在飞牛主页端口下的应用（如飞牛音乐）与飞牛主页端口相同，
+                # 不能按端口清理，否则会删掉飞牛主页的图标（port_<端口>.png）
+                if not str(deleted_item.get("id", "")).startswith("svc_"):
+                    for p in deleted_item.get("ports", []) or []:
+                        icons_to_clean.add(_icon_path(f"port_{p}"))
                 for icon_file in icons_to_clean:
                     try:
                         if os.path.exists(icon_file):
