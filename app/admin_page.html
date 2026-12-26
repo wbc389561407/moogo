@@ -457,24 +457,24 @@
     }
     /* ===== 响应式：手机 ===== */
     @media (max-width: 640px) {
-      /* 顶栏改为两行：第一行 品牌 + 打开导航页 + 版本，第二行三个卡片平分并显示文字 */
+      /* ===== 顶栏：单行品牌 + 操作，第二行为可横向滑动的标签栏 ===== */
       .sidebar { flex-wrap: wrap; }
-      .brand { order: 1; flex: 1; min-width: 0; padding: 10px 10px 10px 14px; gap: 10px; }
+      .brand { order: 1; flex: 1; min-width: 0; padding: 10px 8px 10px 14px; gap: 10px; }
       .brand-logo { width: 32px; height: 32px; border-radius: 9px; padding: 2px; }
-      .brand-name { font-size: 14px; }
-      .side-footer { order: 2; padding: 8px 12px 8px 0; gap: 4px; }
-      .side-link { padding: 7px 10px; }
-      .hero-version { font-size: 11px; padding: 4px 6px; gap: 5px; }
-      .side-nav { order: 3; flex: 0 0 100%; padding: 0 8px 8px; gap: 6px; }
-      .tab { flex: 1; justify-content: center; padding: 9px 6px; font-size: 13px; gap: 8px; }
+      .brand-name { font-size: 14px; white-space: nowrap; }
+      .side-footer { order: 2; padding: 8px 12px 8px 0; gap: 4px; flex-shrink: 0; }
+      .side-link { padding: 8px 12px; font-size: 12px; white-space: nowrap; }
+      .hero-version { font-size: 11px; padding: 4px 6px; gap: 5px; white-space: nowrap; }
+      .side-nav { order: 3; flex: 0 0 100%; padding: 0 8px 8px; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .tab { flex: 1 0 auto; justify-content: center; padding: 10px 12px; font-size: 13px; gap: 6px; white-space: nowrap; }
       .tab span:not(.tab-badge) { display: inline; }
-      .tab-badge { margin-left: 2px; padding: 3px 7px; }
+      .tab-badge { margin-left: 0; padding: 3px 7px; }
 
       .content { padding: 16px 12px calc(90px + var(--batch-pad, 0px)); }
-      .page-head { gap: 10px; margin-bottom: 14px; }
+      .page-head { gap: 10px; margin-bottom: 14px; align-items: flex-start; }
       .page-title { font-size: 19px; }
-      .page-actions { width: 100%; }
-      .page-actions .btn { flex: 1; justify-content: center; padding: 10px 12px; }
+      .page-actions { width: 100%; gap: 8px; }
+      .page-actions .btn { flex: 1; justify-content: center; padding: 10px 8px; min-height: 42px; }
 
       /* 统计卡：两列 */
       .stats { grid-template-columns: repeat(2, 1fr); gap: 10px; }
@@ -486,34 +486,106 @@
       .toolbar { gap: 10px; }
       .search-wrap { flex: 1 1 100%; min-width: 0; }
       .filter-group { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-      .filter-btn { white-space: nowrap; flex-shrink: 0; }
+      .filter-btn { white-space: nowrap; flex-shrink: 0; padding: 8px 12px; }
       /* iOS：输入控件字号小于 16px 时聚焦会自动放大页面 */
       .search-box, .field input, .field textarea { font-size: 16px; }
+      .nav-opt { padding: 14px; gap: 12px; }
+      .nav-opt .switch { width: 44px; height: 26px; flex-shrink: 0; }
+      .nav-opt .switch::after { width: 20px; height: 20px; }
+      .nav-opt .switch:checked::after { transform: translateX(18px); }
+      #nav-visible-wrap, #nav-hidden-wrap, #view-ports .table-wrap { margin-left: -12px; margin-right: -12px; border-radius: 0; border-left: none; border-right: none; }
 
-      /* 表格：手机隐藏次要列，其余部分可横向滑动 */
-      .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-      .port-table th, .port-table td { padding: 9px 10px; }
-      /* 卡片表：隐藏「点击」「来源」 */
-      #nav-visible-wrap th:nth-child(6), #nav-visible-wrap td:nth-child(6),
-      #nav-visible-wrap th:nth-child(7), #nav-visible-wrap td:nth-child(7),
-      #nav-hidden-wrap th:nth-child(6), #nav-hidden-wrap td:nth-child(6),
-      #nav-hidden-wrap th:nth-child(7), #nav-hidden-wrap td:nth-child(7),
-      /* 端口表：隐藏「地址」「PID」 */
-      #port-table th:nth-child(2), #port-table td:nth-child(2),
-      #port-table th:nth-child(5), #port-table td:nth-child(5) { display: none; }
+      /* ===== 表格：手机上每行变成一张卡片，不再横向滚动 ===== */
+      .table-wrap { overflow: visible; }
+      .port-table, .port-table tbody { display: block; }
+      .port-table thead { display: none; }
+      .port-table tr { display: grid; gap: 8px 10px; padding: 12px; border-bottom: 1px solid var(--border-light); align-items: center; }
+      .port-table tbody tr:last-child { border-bottom: none; }
+      .port-table td { border-bottom: none; padding: 0; white-space: normal; min-width: 0; }
+      .port-table tbody tr:hover { background: transparent; }
+      .empty-cell { border-bottom: none !important; padding: 28px 16px !important; }
+      .port-table input[type=checkbox]:not(.switch) { width: 20px; height: 20px; }
+
+      /* 卡片表（9 列）：第一行 选择框 | 图标 | 名称 | 显示开关；第二行 端口；第三行 来源 + 状态；第四行 操作按钮 */
+      #nav-visible-wrap tr, #nav-hidden-wrap tr { grid-template-columns: 20px 30px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
+      #nav-visible-wrap td:nth-child(1), #nav-hidden-wrap td:nth-child(1) { grid-area: 1 / 1 / 5 / 2; align-self: start; padding-top: 4px; }
+      #nav-visible-wrap td:nth-child(2), #nav-hidden-wrap td:nth-child(2) { grid-area: 1 / 2 / 5 / 3; align-self: start; }
+      #nav-visible-wrap td:nth-child(3), #nav-hidden-wrap td:nth-child(3),
+      #nav-visible-wrap td:nth-child(4), #nav-hidden-wrap td:nth-child(4) { max-width: none !important; overflow: visible !important; white-space: normal; word-break: break-word; }
+      #nav-visible-wrap td:nth-child(3), #nav-hidden-wrap td:nth-child(3) { grid-area: 2 / 3 / 3 / 5; color: var(--muted); font-size: 12px; }
+      #nav-visible-wrap td:nth-child(4), #nav-hidden-wrap td:nth-child(4) { grid-area: 1 / 3 / 2 / 4; }
+      #nav-visible-wrap td:nth-child(5), #nav-hidden-wrap td:nth-child(5) { grid-area: 1 / 4 / 2 / 5; }
+      #nav-visible-wrap td:nth-child(6), #nav-hidden-wrap td:nth-child(6) { display: none; }
+      #nav-visible-wrap td:nth-child(7), #nav-hidden-wrap td:nth-child(7) { grid-area: 3 / 3 / 4 / 4; }
+      #nav-visible-wrap td:nth-child(8), #nav-hidden-wrap td:nth-child(8) { grid-area: 3 / 4 / 4 / 5; justify-self: start; }
+      #nav-visible-wrap td:nth-child(9), #nav-hidden-wrap td:nth-child(9) { grid-area: 4 / 3 / 5 / 5; display: flex; gap: 8px; margin-top: 6px; }
+      #nav-visible-wrap td:nth-child(9) .btn, #nav-hidden-wrap td:nth-child(9) .btn { flex: 1; justify-content: center; padding: 8px 10px; font-size: 13px; }
+      /* 骨架屏行：手机上列数不同，只显示前几个占位 */
+      .sk-row td { display: none; }
+      .sk-row td:nth-child(1), .sk-row td:nth-child(2), .sk-row td:nth-child(4) { display: block; grid-area: auto; padding: 0 !important; }
+      .sk-row { grid-template-columns: 20px 30px 1fr; }
+
+      /* 端口表（8 列）：第一行 协议 | 端口 | 进程 | Web；第二行 来源 | 可达性 */
+      #port-table tr { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "proto port proc web" "src src reach reach"; gap: 6px 10px; }
+      #port-table td:nth-child(1) { grid-area: proto; }
+      #port-table td:nth-child(2) { grid-area: addr; display: none; }
+      #port-table td:nth-child(3) { grid-area: port; }
+      #port-table td:nth-child(4) { grid-area: proc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #port-table td:nth-child(5) { display: none; }
+      #port-table td:nth-child(6) { grid-area: src; }
+      #port-table td:nth-child(7) { grid-area: reach; justify-self: end; }
+      #port-table td:nth-child(8) { grid-area: web; }
+      /* 进程格单行省略；来源格只留徽标（应用名通常与进程名重复，手机上不显示） */
+      #port-table td:nth-child(4) { align-self: center; white-space: nowrap; }
+      /* 两行内容各自顶部对齐：第一行协议/端口/进程/Web，第二行来源/可达性 */
+      #port-table td:nth-child(1), #port-table td:nth-child(3), #port-table td:nth-child(8) { align-self: center; }
+      #port-table td:nth-child(6) .owner-name, #port-table td:nth-child(6) .owner-detail { display: none; }
+      /* 第二行：来源靠左、可达性靠右，顶部对齐到同一水平线 */
+      #port-table td:nth-child(6), #port-table td:nth-child(7) { align-self: start; }
+      #port-table td:nth-child(7) { justify-self: end; }
       .nav-group-title { flex-wrap: wrap; }
       .nav-group-title small { display: none; }
+      .nav-group-title { margin-left: 4px; }
 
-      /* 批量操作条：贴屏幕两侧，可换行 */
+      /* ===== 应用列表：单列 ===== */
+      .app-list { grid-template-columns: 1fr; }
+
+      /* ===== 访问安全：卡片贴边、按钮撑满 ===== */
+      .sec-card { padding: 16px 14px; }
+      .sec-row { gap: 12px; }
+      .sec-row .switch { width: 44px; height: 26px; flex-shrink: 0; }
+      .sec-row .switch::after { width: 20px; height: 20px; }
+      .sec-row .switch:checked::after { transform: translateX(18px); }
+      .sec-card .page-actions { gap: 8px; }
+      .sec-card .page-actions .btn { flex: 1 1 auto; }
+      .secret-input-row { flex-wrap: wrap; }
+      .secret-input-row input { flex: 1 1 100%; }
+      .secret-input-row .btn { flex: 1 1 100%; justify-content: center; }
+      .secret-url { font-size: 12px; }
+
+      /* ===== 批量操作条：贴屏幕两侧，可换行 ===== */
       .batch-bar { left: 12px; right: 12px; bottom: 16px; transform: translateY(100px); flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px 10px; }
       .batch-bar.show { transform: none; }
-      .batch-bar .btn { padding: 6px 10px; }
+      .batch-bar .btn { padding: 8px 10px; }
       .batch-progress { flex-basis: 100%; text-align: center; }
 
-      /* 弹窗与提示 */
-      .modal-overlay { padding: 12px; }
-      .modal-head, .modal-body { padding-left: 16px; padding-right: 16px; }
-      .modal-foot { padding: 12px 16px; }
+      /* ===== 弹窗：手机上从底部弹出，占满宽度 ===== */
+      .modal-overlay { padding: 0; align-items: flex-end; }
+      .modal, #confirm-overlay .modal, #import-overlay .modal, #update-overlay .modal { width: 100% !important; max-width: 100%; border-radius: 18px 18px 0 0; max-height: 92vh; animation-name: sheet-in; }
+      @keyframes sheet-in { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+      .modal-head { padding: 16px 16px 12px; position: sticky; top: 0; background: var(--card-bg); z-index: 1; }
+      .modal-head h3 { font-size: 16px; }
+      .modal-close { width: 36px; height: 36px; font-size: 20px; }
+      .modal-body { padding: 16px; }
+      .modal-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-radius: 0; }
+      .modal-foot .btn { flex: 1; justify-content: center; min-height: 44px; }
+      .icon-edit { padding: 12px; gap: 12px; }
+      .icon-preview { width: 56px; height: 56px; }
+      .icon-crop-canvas-wrap { width: 160px; height: 160px; }
+      .imp-list { max-height: 50vh; }
+      .imp-host { max-width: 45%; }
+
+      /* ===== 提示 ===== */
       .toast-wrap { left: 16px; right: 16px; top: 12px; }
       .toast { max-width: none; }
     }
@@ -545,6 +617,11 @@
     }
     @media (max-width: 960px) {
       .tour-pop { left: 12px !important; right: 12px; width: auto; }
+    }
+    /* 手机：说明卡片固定在屏幕底部（脚本写入的 left/top 不再生效），高亮框向上方让出空间 */
+    @media (max-width: 640px) {
+      .tour-pop { left: 12px !important; right: 12px; top: auto !important; bottom: calc(12px + env(safe-area-inset-bottom)); width: auto; max-height: 45vh; }
+      .tour-btns .btn { padding: 9px 14px; }
     }
     @media (prefers-reduced-motion: reduce) { .tour-pop { animation: none; } .tour-ring { transition: none; } }
   </style>
@@ -1426,7 +1503,8 @@
         var visible = item.visible !== false;
         // 扫描得到的卡片显示端口，外部导入的书签显示网站域名
         var imported = item.source_type === 'imported';
-        var target = imported ? (item.host || item.url || '') : ':' + item.port;
+        // 没有端口的卡片（如走飞牛主页路径的应用）不显示端口
+        var target = imported ? (item.host || item.url || '') : (item.port ? ':' + item.port : '');
         // 外部导入的卡片在名称下方显示所在的书签文件夹
         var sub = (item.remark ? '<br><small style="color:var(--muted)">' + esc(item.remark) + '</small>' : '') +
                   (imported && item.folder ? '<div class="row-folder">文件夹：' + esc(item.folder) + '</div>' : '');
@@ -2095,6 +2173,11 @@
       document.getElementById('view-' + tab).classList.add('active');
       if (tab === 'security' && accessState === null) loadAccess();
       updateBatchBar();
+      // 手机上标签栏可横向滑动，把当前项滚到可视范围内
+      var nav = el.parentElement;
+      if (nav && nav.scrollWidth > nav.clientWidth && el.scrollIntoView) {
+        try { el.scrollIntoView({block: 'nearest', inline: 'center'}); } catch (e) {}
+      }
     }
 
     // ===== 访问安全 =====
@@ -2273,34 +2356,8 @@
     }
 
     // ===== 打开导航页 =====
-    // 手机飞牛 App 里管理页运行在内嵌 WebView 中，target="_blank" 不会被响应；
-    // 这里优先使用飞牛前端 JS SDK（随包内置的 trimapp.js）调用原生能力，用系统浏览器打开。
-    var trimSdkPromise = null;
-    function loadTrimSdk() {
-      if (trimSdkPromise !== null) return trimSdkPromise;
-      trimSdkPromise = new Promise(function(resolve) {
-        var dynamicImport;
-        try {
-          // 用 new Function 隔离，旧浏览器不支持 import() 时只在这里报错，不影响整页脚本
-          dynamicImport = new Function('u', 'return import(u)');
-        } catch (e) {
-          return resolve(null);
-        }
-        dynamicImport(API_BASE + '/trimapp.js').then(function(mod) {
-          var TrimApp = mod && (mod.TrimApp || mod.default);
-          if (typeof TrimApp !== 'function') return resolve(null);
-          try { resolve(new TrimApp()); } catch (e) { console.warn('TrimApp:', e); resolve(null); }
-        }).catch(function(e) {
-          console.warn('loadTrimSdk:', e);
-          resolve(null);
-        });
-      });
-      return trimSdkPromise;
-    }
-
-    function waitWithTimeout(p, ms) {
-      return Promise.race([p, new Promise(function(_, reject) { setTimeout(function() { reject(new Error('timeout')); }, ms); })]);
-    }
+    // 电脑浏览器：<a target="_blank"> 直接打开独立端口的导航页。
+    // 手机飞牛 App：管理页运行在内嵌 WebView 中，跳到同前缀的 /view（网关侧导航页）在 App 内打开。
 
     // 是否运行在手机飞牛 App 的内嵌 WebView 中（与官方 SDK 判定移动端的 UA 标记一致）
     function isFnosMobileApp() {
@@ -2309,27 +2366,12 @@
     }
 
     async function openNavPage(ev) {
-      // 普通浏览器（桌面网页、独立浏览器）：不拦截，保持 <a target="_blank"> 的原生行为
+      // 普通浏览器（电脑网页）：不拦截，保持 <a target="_blank"> 打开独立端口的导航页
       if (!isFnosMobileApp()) return;
       ev.preventDefault();
-      var url = navUrl || document.getElementById('nav-link').href;
-      if (!url || url === '#') return;
-      var sdk = await loadTrimSdk();
-      if (sdk) {
-        try {
-          // isWeb 在 SDK 初始化完成后才可靠（真实 App 内桥接在页面可交互前就已就绪，通常瞬间完成）
-          await waitWithTimeout(sdk.initPromise, 2000);
-        } catch (e) { /* 初始化失败或超时，走兜底 */ }
-        if (!sdk.isWeb) {
-          try {
-            await waitWithTimeout(sdk.openURL(url, '_blank'), 2000);   // 原生 openSystemBrowser
-            return;
-          } catch (e) { console.warn('sdk.openURL:', e); }
-        }
-      }
-      // 兜底：WebView 内 window.open 通常不被响应（返回 null），则直接在当前页跳转
-      var w = window.open(url, '_blank');
-      if (!w) window.location.href = url;
+      // 手机飞牛 App：跳到网关侧导航页，在 App 内打开（同一个 /app/moogo 前缀，已登录）；
+      // 之后在导航页点卡片，会由导航页用系统浏览器打开
+      window.location.href = API_BASE + '/view';
     }
     document.getElementById('nav-link').addEventListener('click', openNavPage);
 
@@ -2550,7 +2592,10 @@
       }
       var el = step.target && document.querySelector(step.target);
       if (el && el.scrollIntoView) {
-        try { el.scrollIntoView({block: 'nearest'}); } catch (e) { el.scrollIntoView(); }
+        try {
+          // 手机上说明卡片固定在屏幕底部，目标元素要滚到视口上半部分，避免被卡片挡住
+          el.scrollIntoView({block: window.innerWidth <= 640 ? 'center' : 'nearest'});
+        } catch (e) { el.scrollIntoView(); }
       }
       document.getElementById('tour-title').textContent = step.title;
       document.getElementById('tour-desc').textContent = step.desc;

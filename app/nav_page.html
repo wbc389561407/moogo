@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" href="/logo.png" type="image/png" />
+  <link rel="icon" href="/logo.png" data-base-href="1" type="image/png" />
   <title>MooGo导航</title>
   <script>
     // 首屏前应用外观设置，避免闪烁
@@ -472,7 +472,7 @@
 </head>
 <body>
   <div class="header">
-    <div class="logo"><img src="/logo.png" style="width:100%;height:100%;object-fit:contain"></div>
+    <div class="logo"><img id="logo-img" alt="" style="width:100%;height:100%;object-fit:contain"></div>
     <div class="brand">
       <div class="brand-name">牛达</div>
       <div class="brand-sub">MooGo</div>
@@ -530,10 +530,35 @@
     <div class="nav-grid" id="nav-grid"></div>
   </div>
   <script>
+    // ===== 运行位置 =====
+    // 同一份导航页有两个入口：
+    //   独立端口  http://NAS:9800/            → BASE = ''
+    //   飞牛网关  /app/moogo/view             → BASE = '/app/moogo/view'（手机飞牛 App 在应用内打开）
+    // 页面自己的请求（接口、图标）都加 BASE；卡片的地址是各服务自己的地址，不加。
+    var BASE = (function() {
+      var p = window.location.pathname || '/';
+      var marker = '/app/moogo/view';
+      var i = p.indexOf(marker);
+      return i >= 0 ? p.slice(0, i + marker.length) : '';
+    })();
+    function u(path) { return BASE + path; }
+    // 是否运行在手机飞牛 App 的内嵌 WebView 中（与官方 SDK 判定移动端的 UA 标记一致）
+    function isFnosMobileApp() {
+      var ua = navigator.userAgent || '';
+      return /FNAppType|FNAppVer/.test(ua) || !!window.flutter_inappwebview;
+    }
+    var IN_FNOS_APP = isFnosMobileApp();
+    // 页面标签图标也跟随入口
+    var favicon = document.querySelector('link[rel="icon"][data-base-href]');
+    if (favicon) favicon.href = u('/logo.png');
+    // 网关侧：独立端口地址与安全密码开关由服务端给出（安全入口路径不在前端明文出现）
+    var viewContext = null;
+
     var navData = null;
     var currentSort = 'port';
 
     async function init() {
+      document.getElementById('logo-img').src = u('/logo.png');
       initAppearance();
       initSearch();
       initLock();
@@ -552,8 +577,16 @@
 
     async function loadConfig() {
       try {
-        var r = await fetch('/api/nav/config');
-        if (r.status === 403) { location.replace('/login'); return; }
+        if (BASE) {
+          // 网关侧：先取运行信息（失败不阻塞页面）
+          try {
+            var cr = await fetch(u('/api/context'));
+            if (cr.ok) viewContext = await cr.json();
+          } catch(e) {}
+        }
+        var r = await fetch(u('/api/nav/config'));
+        // 网关侧返回 403 表示飞牛登录已失效，由飞牛 App 处理，这里不跳登录页
+        if (r.status === 403 && !BASE) { location.replace('/login'); return; }
         var j = await r.json();
         navData = j.data;
         currentSort = navData.sort_strategy || 'port';
@@ -567,7 +600,9 @@
     // ===== 锁定导航页 =====
     // 启用了安全密码且本浏览器已登录时显示锁定按钮；点击后清除登录状态并回到登录页
     function initLock() {
-      fetch('/api/auth/status')
+      // 网关侧：登录状态由飞牛管理，不显示导航页的锁定按钮
+      if (BASE) return;
+      fetch(u('/api/auth/status'))
         .then(function(r) { return r.json(); })
         .then(function(j) {
           if (j && j.authed) document.getElementById('lock-btn').style.display = '';
@@ -576,14 +611,14 @@
     }
 
     function lockNavPage() {
-      fetch('/api/auth/logout', {method: 'POST'})
+      fetch(u('/api/auth/logout'), {method: 'POST'})
         .catch(function() {})
         .then(function() { location.replace('/login'); });
     }
 
     async function onSortChange() {
       currentSort = document.getElementById('sort-select').value;
-      await fetch('/api/nav/sort', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({strategy: currentSort})});
+      await fetch(u('/api/nav/sort'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({strategy: currentSort})});
       renderNav();
     }
 
@@ -621,8 +656,8 @@
       var html = items.map(function(item) {
         var color = colors[item.port % colors.length];
         var ch = (item.name || '?')[0].toUpperCase();
-        var iconHtml = item.icon
-          ? '<div class="nav-icon"><img src="' + item.icon + '" onerror="this.style.display=\'none\';this.parentNode.textContent=\'' + ch + '\'"></div>'
+          var iconHtml = item.icon
+          ? '<div class="nav-icon"><img src="' + u(item.icon) + '" onerror="this.style.display=\'none\';this.parentNode.textContent=\'' + ch + '\'"></div>'
           : '<div class="nav-icon" style="background:' + color + '">' + ch + '</div>';
         var dragAttr = isDraggable
           ? ' onpointerdown="onPointerDown(event,\'' + item.id + '\')"'
@@ -798,7 +833,7 @@
 
       if (ids.length > 1) {
         try {
-          await fetch('/api/nav/reorder-all', {
+          await fetch(u('/api/nav/reorder-all'), {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({ids: ids})
@@ -846,43 +881,69 @@
       return false;
     }
 
+    // ===== 在飞牛 App 内打开链接 =====
+    // App 内嵌 WebView 里 window.open 通常不被响应；改用飞牛前端 JS SDK 调原生能力，用系统浏览器打开。
+    // SDK 要求 飞牛 App ≥ 1.34.0、fnOS ≥ 1.2.0401，不满足时 isWeb 为 true，退回 window.open。
+    var trimSdkPromise = null;
+    function loadTrimSdk() {
+      if (trimSdkPromise !== null) return trimSdkPromise;
+      trimSdkPromise = new Promise(function(resolve) {
+        var dynamicImport;
+        try {
+          // 用 new Function 隔离，旧浏览器不支持 import() 时只在这里报错，不影响整页脚本
+          dynamicImport = new Function('u', 'return import(u)');
+        } catch (e) {
+          return resolve(null);
+        }
+        dynamicImport('/app/moogo/trimapp.js').then(function(mod) {
+          var TrimApp = mod && (mod.TrimApp || mod.default);
+          if (typeof TrimApp !== 'function') return resolve(null);
+          try { resolve(new TrimApp()); } catch (e) { console.warn('TrimApp:', e); resolve(null); }
+        }).catch(function(e) {
+          console.warn('loadTrimSdk:', e);
+          resolve(null);
+        });
+      });
+      return trimSdkPromise;
+    }
+
+    function waitWithTimeout(p, ms) {
+      return Promise.race([p, new Promise(function(_, reject) { setTimeout(function() { reject(new Error('timeout')); }, ms); })]);
+    }
+
+    // 在飞牛 App 内：用系统浏览器打开 url，成功返回 true；其他环境或失败返回 false
+    async function openInSystemBrowser(url) {
+      if (!IN_FNOS_APP) return false;
+      var sdk = await loadTrimSdk();
+      if (sdk) {
+        try {
+          // isWeb 在 SDK 初始化完成后才可靠
+          await waitWithTimeout(sdk.initPromise, 2000);
+        } catch (e) { /* 初始化失败或超时，走兜底 */ }
+        if (!sdk.isWeb) {
+          try {
+            await waitWithTimeout(sdk.openURL(url, '_blank'), 2000);   // 原生 openSystemBrowser
+            return true;
+          } catch (e) { console.warn('sdk.openURL:', e); }
+        }
+      }
+      return false;
+    }
+
+    // 导航页内所有「打开一个外部地址」统一走这里
+    async function openExternal(url) {
+      if (await openInSystemBrowser(url)) return;
+      var w = window.open(url, '_blank');
+      if (!w) window.location.href = url;
+    }
+
     function openUrl(url, win) {
       if (win && !win.closed) { win.location.href = url; return; }
       window.open(url, '_blank');
     }
 
-    async function smartNavigate(id) {
-      if (!navData) return;
-      var item = navData.items.find(function(i) { return i.id === id; });
-      if (!item) return;
-
-      var urls = getItemEndpoints(item);
-      if (!urls.length) return;
-
-      // 在点击的同步调用栈里先打开空白页：await 之后再 window.open 可能被浏览器当成弹窗拦截
-      var win = window.open('', '_blank');
-
-      // 检查缓存（30 秒内有效）
-      var cached = _probeCache[id];
-      var now = Date.now();
-      if (cached && (now - cached.ts) < 30000) {
-        recordClick(id, true);  // true = 不触发 renderNav
-        openUrl(cached.url, win);
-        return;
-      }
-
-      // 单地址直接跳转（无需探测）
-      if (urls.length === 1) {
-        _probeCache[id] = { url: urls[0], ts: now };
-        recordClick(id, true);
-        openUrl(urls[0], win);
-        return;
-      }
-
-      // 多地址：错峰探测
-      //   首选地址（endpoints 第一个）立即发；备用地址延迟 FIRST_PROBE_DELAY 后并发。
-      //   首选地址提前快速失败（连接被拒绝等）时立即启动备用，不干等延迟。
-      //   谁先成功响应谁胜出；全部失败立即兜底；超时兜底。
+    // 探测多地址，返回 {url, probed}：probed=false 表示全部失败或超时，退回首选地址
+    async function pickReachable(urls, id) {
       var card = document.querySelector('.nav-card[data-id="' + id + '"]');
       if (card) {
         card.classList.add('probing');
@@ -933,9 +994,6 @@
       var timeout = new Promise(function(r) { setTimeout(function() { r('__timeout__'); }, PROBE_TIMEOUT); });
       var res = await Promise.race([firstOk, timeout]);
 
-      // 记录点击（不触发 renderNav，避免卡片 DOM 被替换）
-      recordClick(id, true);
-
       // 清除 loading（card 可能已被 recordClick→renderNav 替换，重新获取）
       card = document.querySelector('.nav-card[data-id="' + id + '"]');
       if (card) {
@@ -943,15 +1001,73 @@
         var sp = card.querySelector('.probe-spinner');
         if (sp) sp.remove();
       }
+      if (typeof res === 'string' && res !== '__timeout__') return {url: res, probed: true};
+      return {url: urls[0], probed: false};
+    }
+
+    async function smartNavigate(id) {
+      if (!navData) return;
+      var item = navData.items.find(function(i) { return i.id === id; });
+      if (!item) return;
+
+      var urls = getItemEndpoints(item);
+      if (!urls.length) return;
+
+      var now = Date.now();
+
+      // 飞牛 App 内：不先开空白窗口（内嵌 WebView 里 window.open 不被响应），
+      // 选出地址后交给 SDK 用系统浏览器打开
+      if (IN_FNOS_APP) {
+        // 单地址卡片直接打开（无需探测）
+        if (urls.length === 1) {
+          recordClick(id, true);
+          await openExternal(urls[0]);
+          return;
+        }
+        var cachedA = _probeCache[id];
+        var pickA = (cachedA && (now - cachedA.ts) < 30000)
+          ? {url: cachedA.url, probed: true}
+          : await pickReachable(urls, id);
+        if (pickA.probed) _probeCache[id] = { url: pickA.url, ts: Date.now() };
+        recordClick(id, true);
+        await openExternal(pickA.url);
+        return;
+      }
+
+      // 浏览器：在点击的同步调用栈里先打开空白页：await 之后再 window.open 可能被浏览器当成弹窗拦截
+      var win = window.open('', '_blank');
+
+      // 检查缓存（30 秒内有效）
+      var cached = _probeCache[id];
+      if (cached && (now - cached.ts) < 30000) {
+        recordClick(id, true);  // true = 不触发 renderNav
+        openUrl(cached.url, win);
+        return;
+      }
+
+      // 单地址卡片直接打开（无需探测）
+      if (urls.length === 1) {
+        recordClick(id, true);
+        openUrl(urls[0], win);
+        return;
+      }
+
+      // 多地址卡片：错峰探测
+      //   首选地址（endpoints 第一个）立即发；备用地址延迟 FIRST_PROBE_DELAY 后并发。
+      //   首选地址提前快速失败（连接被拒绝等）时立即启动备用，不干等延迟。
+      //   谁先成功响应谁胜出；全部失败立即兜底；超时兜底。
+      var pick = await pickReachable(urls, id);
+
+      // 记录点击（不触发 renderNav，避免卡片 DOM 被替换）
+      recordClick(id, true);
 
       // 跳转：只缓存真正探测成功的地址，兜底的下次重新探测
-      var target = (typeof res === 'string' && res !== '__timeout__') ? res : urls[0];
-      if (res === target) _probeCache[id] = { url: target, ts: Date.now() };
-      openUrl(target, win);
+      if (pick.probed) _probeCache[id] = { url: pick.url, ts: Date.now() };
+      openUrl(pick.url, win);
     }
 
     function recordClick(id, skipRender) {
-      fetch('/api/nav/click', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id})});
+      fetch(u('/api/nav/click'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id})});
       if (navData) {
         var item = navData.items.find(function(i) { return i.id === id; });
         if (item) {
@@ -959,7 +1075,7 @@
           // 新发现的卡片点击一次后改为正常
           if (item.status === 'new') {
             item.status = 'normal';
-            fetch('/api/nav/item', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id, status: 'normal'})});
+            fetch(u('/api/nav/item'), {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id, status: 'normal'})});
             if (!skipRender) renderNav();
           }
           // 「需验证」标记点击一次后消失（后端 record_click 同步落盘）
@@ -1137,7 +1253,7 @@
     function openSearchWeb(engineId) {
       var q = (document.getElementById('search').value || '').trim();
       if (!q) { document.getElementById('search').focus(); return; }
-      window.open(buildUrl(getEngine(engineId), q), '_blank');
+      openExternal(buildUrl(getEngine(engineId), q));
       closeSearchPanel();
     }
 

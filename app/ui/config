@@ -6,7 +6,7 @@
       "type": "url",
       "gatewayPrefix": "/app/moogo",
       "gatewaySocket": "app.sock",
-      "url": "/app/moogo/nav",
+      "url": "/app/moogo/view",
       "allUsers": true
     },
     "moogo.Admin": {

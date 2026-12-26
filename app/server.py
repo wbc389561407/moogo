@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.38"
+APP_VERSION = "1.3.40"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -315,7 +315,7 @@ def _noop(fn):
 # ============================================================
 # 导航卡片 API — 网关侧与公开侧共用同一份实现
 # ============================================================
-def _register_nav_api(target, prefix, guard, extended):
+def _register_nav_api(target, prefix, guard, extended, item_fields=None):
     """把导航卡片 API 注册到指定 App。
 
     target:   wsgi_mini.App
@@ -323,8 +323,11 @@ def _register_nav_api(target, prefix, guard, extended):
     guard:    写接口的鉴权装饰器（网关侧 require_admin，公开侧 _noop）
     extended: True 时额外注册仅管理页面使用的接口
               （触发扫描、删除、创建、单步重排、修改点击数、导入书签）
+    item_fields: /item 接口允许修改的字段。None = 全部（管理用）；
+              传入元组可收窄，例如网关侧导航页只允许改 status
     """
     base = prefix + "/api/nav"
+    item_fields = item_fields or ("name", "remark", "category", "status", "visible", "custom_order", "endpoints")
 
     @target.route(base + "/config")
     def nav_config(req):
@@ -356,9 +359,7 @@ def _register_nav_api(target, prefix, guard, extended):
         item_id = body.get("id")
         if not item_id:
             return Response.json({"ok": False, "error": "id required"}, 400)
-        updates = {key: body[key] for key in
-                   ("name", "remark", "category", "status", "visible", "custom_order", "endpoints")
-                   if key in body}
+        updates = {key: body[key] for key in item_fields if key in body}
         return Response.json({"ok": nav_store.update_item(item_id, updates)})
 
     @target.route(base + "/sort", methods=["POST"])
@@ -572,7 +573,13 @@ def nav_redirect(req):
     每次点击都读取最新配置，所以在管理页修改或关闭安全入口后立即跟随。
     主机名沿用浏览器当前访问飞牛的主机名（IP 或域名），仅把端口换成导航页端口。
     """
-    # 主机名沿用浏览器当前访问飞牛的主机名（IP 或域名），仅把端口换成导航页端口。
+    return _redirect(_direct_nav_url(req))
+
+
+def _direct_nav_url(req):
+    """独立端口导航页地址（已带安全入口）。
+    主机名沿用浏览器当前访问飞牛的主机名（IP 或域名），仅把端口换成导航页端口。
+    """
     # IPv6 字面量形如 [fe80::1]:5666，方括号里也有冒号，不能直接按第一个冒号截断
     raw = (req.header("Host") or "").strip()
     host = raw
@@ -586,8 +593,8 @@ def nav_redirect(req):
     path = "/" + secret if secret else "/"
     if not host:
         # 取不到主机名时退回局域网 IP
-        return _redirect(_get_nav_url())
-    return _redirect(f"http://{host}:{DIRECT_PORT}{path}")
+        return _get_nav_url()
+    return f"http://{host}:{DIRECT_PORT}{path}"
 
 
 # ---------- 访问安全设置（仅网关侧，要求管理员）----------
@@ -716,6 +723,55 @@ def gw_trimapp(req):
     if os.path.exists(sdk_path):
         return _send_file(sdk_path, "text/javascript; charset=utf-8")
     return Response("Not found", 404)
+
+
+# ============================================================
+# 网关侧导航页（/app/moogo/view）— 供手机飞牛 App 在应用内打开
+# 飞牛网关已校验登录，这里不再叠加安全入口 / 安全密码。
+# 仅提供导航页需要的只读 + 排序 / 点击 / 自由排序接口，管理类接口不在此注册。
+# ============================================================
+VIEW_PREFIX = GW + "/view"
+
+
+def _require_gateway_login(fn):
+    """装饰器：要求经飞牛网关登录（任意登录用户，不要求管理员）"""
+    @wraps(fn)
+    def wrapper(req, *args, **kwargs):
+        if not get_gateway_user(req)["authenticated"]:
+            return Response.json({"ok": False, "error": "unauthorized: gateway login required"}, 403)
+        return fn(req, *args, **kwargs)
+    return wrapper
+
+
+@app.route(VIEW_PREFIX)
+def gw_view_index(req):
+    """网关侧导航页（/app/moogo/view 与 /app/moogo/view/ 等价）"""
+    try:
+        return _read_html("nav_page.html")
+    except Exception:
+        return Response("Error loading page", 500)
+
+
+@app.route(VIEW_PREFIX + "/api/context")
+def gw_view_context(req):
+    """导航页运行所需的服务端信息：独立端口地址（已带安全入口）、是否启用安全密码"""
+    return Response.json({
+        "ok": True,
+        "nav_url": _direct_nav_url(req),
+        "password_protected": access_store.is_password_enabled(),
+    })
+
+
+@app.route(VIEW_PREFIX + "/logo.png")
+def gw_view_logo(req):
+    """应用 logo"""
+    return gw_logo(req)
+
+
+# 网关侧导航页接口：登录用户即可（与 moogo.Nav 入口的 allUsers 一致）。
+# 这里的 PUT /item 只允许改 status（点击后去掉「需验证」标记），不能改名称、地址等管理字段。
+_register_nav_api(app, VIEW_PREFIX, guard=_require_gateway_login, extended=False,
+                  item_fields=("status",))
 
 
 # ============================================================
