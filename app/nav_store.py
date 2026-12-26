@@ -867,6 +867,9 @@ def record_click(item_id):
             if item["id"] == item_id:
                 item["click_count"] = item.get("click_count", 0) + 1
                 item["last_clicked"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                # 需要验证的服务（HTTP 4XX）：点击一次后不再显示「需验证」标记
+                if item.get("verify_dismissed") is not True:
+                    item["verify_dismissed"] = True
                 save_nav_data(data)
                 return True
         return False

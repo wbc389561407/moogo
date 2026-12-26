@@ -11,6 +11,7 @@ moogo — access_store.py
         "password_hash": "pbkdf2_sha256$<迭代次数>$<salt>$<digest>",   # 只存哈希，不存明文
         "session_key": "<64 位十六进制>",  # 签名 cookie 用；改密码或「退出所有设备」时更换
         "secret_path": "mypath",         # 安全入口路径（空字符串 = 不启用）；没有这个键时用安装向导的值
+        "tour_done": true,              # 新手引导是否已完成；没有这个键（全新安装或从旧版本升级）表示还没看过，会引导一次
         "updated_at": "..."
     }
 
@@ -249,6 +250,38 @@ def get_secret_path():
     if "secret_path" in data:
         return data.get("secret_path") or ""
     return _env_secret
+
+
+_tour_needed = False   # 本次安装是否需要在管理页显示新手引导（启动时由 init_tour 判定）
+
+
+def init_tour():
+    """启动时调用一次，判定本次是否需要在管理页显示新手引导。
+
+    配置里还没有「引导已完成」的记录就显示：全新安装，以及从没有这个功能的旧版本升级上来，都会引导一次。
+    看完或跳过后写入 tour_done，之后不再显示。
+    """
+    global _tour_needed
+    _tour_needed = "tour_done" not in _load()
+
+
+def is_tour_needed():
+    """是否需要显示管理页新手引导（看完或跳过后为 False）"""
+    return _tour_needed
+
+
+def mark_tour_done():
+    """记录新手引导已完成（看完或跳过），之后重启也不再显示"""
+    global _tour_needed
+    _tour_needed = False
+    with _lock:
+        data = dict(_load())
+        data["tour_done"] = True
+        try:
+            _save(data)
+        except Exception:
+            pass
+    return True
 
 
 def validate_secret_path(value):

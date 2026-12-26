@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.35"
+APP_VERSION = "1.3.38"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -111,6 +111,7 @@ def _init_access_settings():
     access_store.init_from_env(raw_password, ENV_SECRET_PATH)
 
 
+access_store.init_tour()
 _init_access_settings()
 
 
@@ -595,6 +596,7 @@ def _access_state():
     state = access_store.get_state()
     state["secret_enabled"] = bool(state["secret_path"])
     state["nav_url"] = _get_nav_url()
+    state["tour_needed"] = access_store.is_tour_needed()
     return state
 
 
@@ -622,6 +624,9 @@ def api_access(req):
     secret_path = body.get("secret_path")
     if secret_path is not None and not isinstance(secret_path, str):
         return Response.json({"ok": False, "error": "安全入口路径格式不正确"})
+    # 新手引导完成标记（看完或跳过）单独处理，不改动访问设置本身
+    if body.get("tour_done") is True:
+        return Response.json({"ok": access_store.mark_tour_done()})
     logout_all = bool(body.get("logout_all"))
     if (password_enabled is None and new_password is None and not logout_all
             and secret_path is None):

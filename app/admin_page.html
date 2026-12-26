@@ -517,6 +517,36 @@
       .toast-wrap { left: 16px; right: 16px; top: 12px; }
       .toast { max-width: none; }
     }
+
+    /* ===== 新手引导：全屏遮罩挡住点击，高亮框用向外的投影压暗其余区域，目标元素从框内露出 ===== */
+    .tour-mask { position: fixed; inset: 0; z-index: 180; background: var(--overlay); }
+    .tour-mask.hole { background: transparent; }
+    .tour-ring { position: fixed; z-index: 181; pointer-events: none; border-radius: 10px; border: 2px solid var(--primary);
+      box-shadow: 0 0 0 9999px var(--overlay); transition: all 0.25s cubic-bezier(0.4,0,0.2,1); }
+    .tour-ring.no-anim { transition: none; }
+    .tour-pop { position: fixed; z-index: 182; width: 300px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto;
+      background: var(--card-bg); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px;
+      box-shadow: var(--shadow-lg); animation: tour-in 0.2s ease; }
+    @keyframes tour-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .tour-title { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+    .tour-desc { font-size: 13px; line-height: 1.7; color: var(--muted); }
+    .tour-foot { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+    .tour-count { font-size: 12px; color: var(--light); font-variant-numeric: tabular-nums; }
+    .tour-btns { display: flex; gap: 8px; margin-left: auto; }
+    .tour-btns .btn { padding: 6px 12px; font-size: 12.5px; }
+    .tour-skip { background: none; border: none; color: var(--light); font-size: 12px; cursor: pointer; padding: 4px 2px; }
+    .tour-skip:hover { color: var(--text); }
+    .tour-replay { background: none; border: none; cursor: pointer; padding: 4px 8px; border-radius: var(--r-sm); font-size: 12px;
+      color: #94a3b8; transition: background 0.15s; display: inline-flex; align-items: center; gap: 6px; }
+    .tour-replay:hover { background: rgba(255,255,255,0.08); }
+    /* 窄屏顶栏空间已占满，多一个按钮会让品牌名折行，所以手机上不显示（首次引导仍会自动出现） */
+    @media (max-width: 640px) {
+      .tour-replay { display: none; }
+    }
+    @media (max-width: 960px) {
+      .tour-pop { left: 12px !important; right: 12px; width: auto; }
+    }
+    @media (prefers-reduced-motion: reduce) { .tour-pop { animation: none; } .tour-ring { transition: none; } }
   </style>
 </head>
 <body>
@@ -531,22 +561,22 @@
     </div>
     <nav class="side-nav">
       <div class="side-nav-label">管理</div>
-      <div class="tab active" onclick="switchTab('nav', this)">
+      <div class="tab active" id="tab-nav" onclick="switchTab('nav', this)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         <span>卡片管理</span>
         <span class="tab-badge" id="badge-nav">0</span>
       </div>
-      <div class="tab" onclick="switchTab('ports', this)">
+      <div class="tab" id="tab-ports" onclick="switchTab('ports', this)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
         <span>端口检测</span>
         <span class="tab-badge" id="badge-ports">0</span>
       </div>
-      <div class="tab" onclick="switchTab('apps', this)">
+      <div class="tab" id="tab-apps" onclick="switchTab('apps', this)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
         <span>飞牛应用</span>
         <span class="tab-badge" id="badge-apps">0</span>
       </div>
-      <div class="tab" onclick="switchTab('security', this)">
+      <div class="tab" id="tab-security" onclick="switchTab('security', this)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
         <span>访问安全</span>
       </div>
@@ -556,6 +586,10 @@
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg>
         打开导航页
       </a>
+      <button type="button" class="tour-replay" id="tour-replay" onclick="startTour()" title="新手引导" aria-label="新手引导">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span class="tour-replay-label">新手引导</span>
+      </button>
       <div class="hero-version" id="hero-version" onclick="checkUpdate()" title="点击检查更新">
         <span class="ver-current">v<span id="ver-current">?</span></span>
         <span class="ver-latest" id="ver-latest" style="display:none"></span>
@@ -858,6 +892,22 @@
       <div class="modal-foot">
         <button class="btn" type="button" id="confirm-cancel">取消</button>
         <button class="btn btn-primary" type="button" id="confirm-ok">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新手引导：遮罩（挡住点击）、高亮框、说明卡片 -->
+  <div class="tour-mask" id="tour-mask" hidden></div>
+  <div class="tour-ring" id="tour-ring" hidden></div>
+  <div class="tour-pop" id="tour-pop" hidden role="dialog" aria-labelledby="tour-title">
+    <div class="tour-title" id="tour-title"></div>
+    <div class="tour-desc" id="tour-desc"></div>
+    <div class="tour-foot">
+      <span class="tour-count" id="tour-count"></span>
+      <button type="button" class="tour-skip" id="tour-skip">跳过</button>
+      <div class="tour-btns">
+        <button class="btn" type="button" id="tour-prev">上一步</button>
+        <button class="btn btn-primary" type="button" id="tour-next">下一步</button>
       </div>
     </div>
   </div>
@@ -2432,6 +2482,155 @@
     saveSecret = withBusy('sec-secret-save', saveSecret);
     saveAccess = withBusy('sec-save', saveAccess);
 
+    // ===== 新手引导 =====
+    // tab：进入这一步前切换到的标签页；target：要高亮的元素（选择器）；两者都没有时说明卡片居中显示
+    var TOUR_STEPS = [
+      {title: '欢迎使用 MooGo导航', desc: '这里可以管理导航页上的卡片和访问方式。用几步认识一下主要功能，随时可以跳过。'},
+      {target: '#nav-link', title: '打开导航页', desc: '这里打开导航页。扫描到的服务和你添加的卡片都会显示在导航页上；设置安全入口后，这里会自动带上。'},
+      {tab: 'security', target: '#tab-security', title: '访问安全', desc: '在这里设置安全密码和安全入口路径。启用后，打开导航页需要先输入密码，或者通过指定的入口路径访问。'},
+      {tab: 'nav', target: '#view-nav .nav-opt', title: '新发现的服务', desc: '决定之后扫描到的新服务是否直接显示在导航页。关闭时，新卡片先放在「未显示」列表，打开它的「显示」开关后才会出现在导航页。'},
+      {tab: 'nav', target: '#view-nav .page-actions', title: '添加卡片', desc: '点「扫描新服务」会立即扫描这台 NAS 上的服务；也可以手动「创建」卡片，或者「导入书签」把浏览器书签批量变成卡片。'},
+      {tab: 'ports', target: '#tab-ports', title: '端口检测', desc: '查看这台 NAS 上正在监听的端口和对应的进程，可以搜索、按来源筛选，也可以重新扫描。'},
+      {tab: 'apps', target: '#tab-apps', title: '飞牛应用', desc: '查看这台 NAS 上已安装的飞牛应用和 Docker 容器。'},
+      {title: '准备好了', desc: '以上就是管理页的主要功能。之后想再看一遍，点「新手引导」即可。'}
+    ];
+    var tourIdx = -1, tourReturnFocus = null, tourReturnTab = null;
+    var tourMask = document.getElementById('tour-mask');
+    var tourRing = document.getElementById('tour-ring');
+    var tourPop = document.getElementById('tour-pop');
+    var tourPrev = document.getElementById('tour-prev');
+    var tourNext = document.getElementById('tour-next');
+
+    // 按目标元素的位置摆放高亮框和说明卡片；说明卡片依次尝试放在目标右侧、下方、上方，放不下就限制在窗口内
+    function layoutTour() {
+      if (tourIdx < 0) return;
+      var step = TOUR_STEPS[tourIdx];
+      var el = step.target ? document.querySelector(step.target) : null;
+      var vw = window.innerWidth, vh = window.innerHeight, gap = 12, m = 12;
+      var r = null;
+      if (el) {
+        r = el.getBoundingClientRect();
+        var pad = 5;
+        tourRing.style.left = (r.left - pad) + 'px';
+        tourRing.style.top = (r.top - pad) + 'px';
+        tourRing.style.width = (r.width + pad * 2) + 'px';
+        tourRing.style.height = (r.height + pad * 2) + 'px';
+      }
+      tourRing.hidden = !r;
+      tourMask.classList.toggle('hole', !!r);
+      var w = tourPop.offsetWidth, h = tourPop.offsetHeight, left, top;
+      function clamp(v, lo, hi) { return Math.max(lo, Math.min(v, hi)); }
+      if (!r) {
+        left = (vw - w) / 2;
+        top = (vh - h) / 2;
+      } else {
+        var sideTop = clamp(r.top + r.height / 2 - h / 2, m, vh - m - h);
+        var centerX = clamp(r.left + r.width / 2 - w / 2, m, vw - m - w);
+        if (r.right + gap + w <= vw - m) {
+          left = r.right + gap;
+          top = sideTop;
+        } else if (r.bottom + gap + h <= vh - m || r.top - gap - h < m) {
+          left = centerX;
+          top = clamp(r.bottom + gap, m, vh - m - h);
+        } else {
+          left = centerX;
+          top = r.top - gap - h;
+        }
+      }
+      tourPop.style.left = left + 'px';
+      tourPop.style.top = top + 'px';
+    }
+
+    function showTourStep(i) {
+      tourIdx = i;
+      var step = TOUR_STEPS[i];
+      if (step.tab) {
+        var tabEl = document.getElementById('tab-' + step.tab);
+        if (tabEl && !tabEl.classList.contains('active')) switchTab(step.tab, tabEl);
+      }
+      var el = step.target && document.querySelector(step.target);
+      if (el && el.scrollIntoView) {
+        try { el.scrollIntoView({block: 'nearest'}); } catch (e) { el.scrollIntoView(); }
+      }
+      document.getElementById('tour-title').textContent = step.title;
+      document.getElementById('tour-desc').textContent = step.desc;
+      document.getElementById('tour-count').textContent = (i + 1) + ' / ' + TOUR_STEPS.length;
+      document.getElementById('tour-skip').textContent = i === TOUR_STEPS.length - 1 ? '' : '跳过';
+      tourPrev.disabled = i === 0;
+      tourNext.textContent = i === TOUR_STEPS.length - 1 ? '完成' : '下一步';
+      tourPrev.style.visibility = i === 0 ? 'hidden' : '';
+      layoutTour();
+      try { tourNext.focus({preventScroll: true}); } catch (e) { tourNext.focus(); }
+    }
+
+    // 全新安装后首次进入自动开始；也可以从侧边栏的「新手引导」手动开始
+    function startTour() {
+      if (tourIdx >= 0) return;
+      tourReturnFocus = document.activeElement;
+      tourReturnTab = document.querySelector('.tab.active');
+      tourMask.hidden = false;
+      tourPop.hidden = false;
+      showTourStep(0);
+    }
+
+    function endTour() {
+      if (tourIdx < 0) return;
+      tourIdx = -1;
+      tourMask.hidden = true;
+      tourRing.hidden = true;
+      tourPop.hidden = true;
+      tourMask.classList.remove('hole');
+      // 回到开始引导前所在的标签页
+      if (tourReturnTab && !tourReturnTab.classList.contains('active')) {
+        var name = tourReturnTab.id.replace('tab-', '');
+        switchTab(name, tourReturnTab);
+      }
+      if (tourReturnFocus && tourReturnFocus.focus) {
+        try { tourReturnFocus.focus({preventScroll: true}); } catch (e) {}
+      }
+      // 记为已完成，之后进入不再自动弹出；失败不影响使用
+      sendJSON(API_BASE + '/api/access', 'POST', {tour_done: true}).catch(function() {});
+    }
+
+    tourPrev.addEventListener('click', function() { if (tourIdx > 0) showTourStep(tourIdx - 1); });
+    tourNext.addEventListener('click', function() {
+      if (tourIdx < TOUR_STEPS.length - 1) showTourStep(tourIdx + 1); else endTour();
+    });
+    document.getElementById('tour-skip').addEventListener('click', endTour);
+
+    // 窗口大小变化或页面滚动时，按目标元素的新位置重新摆放
+    function relayoutTour() {
+      if (tourIdx < 0) return;
+      tourRing.classList.add('no-anim');
+      layoutTour();
+      requestAnimationFrame(function() { tourRing.classList.remove('no-anim'); });
+    }
+    window.addEventListener('resize', relayoutTour);
+    document.addEventListener('scroll', relayoutTour, true);
+
+    // 引导期间：Esc 结束；Tab 只在引导卡片内的按钮之间切换
+    document.addEventListener('keydown', function(e) {
+      if (tourIdx < 0) return;
+      if (e.key === 'Escape') { endTour(); return; }
+      if (e.key !== 'Tab') return;
+      var items = [document.getElementById('tour-skip'), tourPrev, tourNext].filter(function(b) {
+        return !b.disabled && b.textContent !== '';
+      });
+      var at = items.indexOf(document.activeElement);
+      if (!items.length) return;
+      e.preventDefault();
+      items[(at + (e.shiftKey ? items.length - 1 : 1)) % items.length].focus();
+    });
+
+    async function initTour() {
+      try {
+        var state = await fetchJSON(API_BASE + '/api/access');
+        if (state && state.ok && state.tour_needed) setTimeout(startTour, 400);
+      } catch (e) {
+        // 拿不到状态就不自动引导，仍可从「新手引导」手动打开
+      }
+    }
+
     // 初始化
     window.addEventListener('resize', layoutBatchBar);
     loadNavUrl();
@@ -2439,6 +2638,7 @@
     loadNav();
     loadPorts().then(function() { loadApps(); }).catch(function(e) { console.error('init:', e); });
     silentCheckUpdate();
+    initTour();
   </script>
 </body>
 </html>
