@@ -50,7 +50,8 @@
       }
     }
     * { margin:0; padding:0; box-sizing:border-box; }
-    html, body { height:100%; }
+    /* 兜底：禁止整页横向滚动（可横向滑动的标签栏、筛选条各自在内部滚动） */
+    html, body { height:100%; max-width: 100%; overflow-x: hidden; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
       background: var(--bg); color: var(--text); min-height: 100vh; font-size: 14px;
@@ -143,7 +144,7 @@
     @keyframes btn-spin { to { transform: rotate(360deg); } }
 
     /* ===== 统计卡片 ===== */
-    .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, minmax(0, 1fr))); gap: 12px; margin-bottom: 18px; }
     .stat-card {
       background: var(--card-bg); padding: 16px; border-radius: var(--r); border: 1px solid var(--border);
       display: flex; align-items: center; gap: 12px; box-shadow: var(--shadow); transition: transform 0.2s, box-shadow 0.2s;
@@ -285,8 +286,9 @@
     }
 
     /* ===== 应用列表 ===== */
-    .app-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
-    .app-card {
+    /* 列宽下限写 0：1fr 不小于内容宽度，长镜像名 / 端口会把网格撑出屏幕（手机飞牛 App 内可左右滑） */
+    .app-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), minmax(0, 1fr))); gap: 14px; }
+    .app-card { min-width: 0; overflow: hidden;
       background: var(--card-bg); border-radius: var(--r); border: 1px solid var(--border); padding: 16px 18px;
       display: flex; align-items: center; gap: 14px; box-shadow: var(--shadow); transition: transform 0.2s, box-shadow 0.2s;
     }
@@ -559,7 +561,7 @@
       .nav-group-title { margin-left: 4px; }
 
       /* ===== 应用列表：单列 ===== */
-      .app-list { grid-template-columns: 1fr; }
+      .app-list { grid-template-columns: minmax(0, 1fr); }
 
       /* ===== 访问安全：卡片贴边、按钮撑满 ===== */
       .sec-card { padding: 16px 14px; }
