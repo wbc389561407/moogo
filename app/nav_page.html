@@ -99,6 +99,8 @@
       color: var(--text);
       min-height: 100vh;
     }
+    /* 手机飞牛 App 内嵌浏览器：禁止横向滚动（内容宽度由下方网格规则兜住） */
+    html, body { overflow-x: hidden; max-width: 100%; }
     /* ===== Header ===== */
     .header {
       background: var(--bg2);
@@ -281,6 +283,8 @@
       display: flex; align-items: center; gap: 14px;
       position: relative; text-decoration: none; color: inherit;
       overflow: hidden;
+      /* 允许卡片被压到比内容（不换行的名称、域名）更窄，避免把网格撑出屏幕 */
+      min-width: 0;
     }
     .nav-card::before {
       content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
@@ -323,6 +327,7 @@
       font-size: 11px; color: var(--muted);
       margin-top: 4px; display: flex; gap: 10px;
       font-variant-numeric: tabular-nums;
+      min-width: 0; overflow: hidden;
     }
     .nav-meta span { white-space: nowrap; }
     /* 外部导入的书签显示网站域名，域名可能较长，超出部分省略 */
@@ -341,7 +346,8 @@
     }
     /* ===== 布局：磁贴（方形图标）===== */
     html[data-layout="tile"] .main { max-width: 1440px; }
-    html[data-layout="tile"] .nav-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    /* 列宽下限写 0：1fr 默认不小于内容宽度，长名称会把网格撑宽，手机上就能左右滑 */
+    html[data-layout="tile"] .nav-grid { grid-template-columns: repeat(auto-fill, minmax(150px, minmax(0, 1fr))); }
     html[data-layout="tile"] .nav-card {
       flex-direction: column; align-items: center; text-align: center;
       padding: 24px 12px 16px; gap: 12px;
@@ -353,7 +359,7 @@
     /* ===== 布局：紧凑列表 ===== */
     html[data-layout="compact"] .main { max-width: 860px; }
     html[data-layout="compact"] .hero { padding: 8px 0 24px; }
-    html[data-layout="compact"] .nav-grid { grid-template-columns: 1fr; gap: 8px; }
+    html[data-layout="compact"] .nav-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     html[data-layout="compact"] .nav-card { padding: 10px 14px; border-radius: 10px; gap: 12px; }
     html[data-layout="compact"] .nav-icon { width: 38px; height: 38px; border-radius: 10px; font-size: 16px; }
     html[data-layout="compact"] .nav-icon img { border-radius: 10px; }
@@ -464,9 +470,9 @@
       .engine-badge { width: 24px; height: 24px; }
       .engine-badge .ei { width: 20px; height: 20px; }
       .search-go { right: 5px; height: 34px; padding: 0 14px; border-radius: 17px; }
-      .nav-grid { grid-template-columns: 1fr; gap: 12px; }
+      .nav-grid { grid-template-columns: repeat(auto-fill, minmax(240px, minmax(0, 1fr))); gap: 12px; }
       .nav-card { padding: 14px; border-radius: 12px; }
-      html[data-layout="tile"] .nav-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+      html[data-layout="tile"] .nav-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
       html[data-layout="tile"] .nav-card { padding: 18px 8px 14px; }
       html[data-layout="compact"] .nav-meta { display: none; }
       .empty { padding: 60px 16px; }
