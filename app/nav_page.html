@@ -486,9 +486,28 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
+    /* ===== 下拉刷新（仅触屏设备）===== */
+    .ptr {
+      position: fixed; left: 0; right: 0; top: 0; height: 52px; z-index: 400;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      font-size: 13px; color: var(--muted); pointer-events: none;
+      visibility: hidden;
+    }
+    .ptr.show { visibility: visible; }
+    .ptr-text { padding: 4px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-hover); white-space: nowrap; }
+    .ptr-spin {
+      width: 14px; height: 14px; margin-left: -22px; border-radius: 50%;
+      border: 2px solid rgba(var(--accent-rgb), 0.25); border-top-color: var(--accent);
+      animation: ptrSpin 0.7s linear infinite;
+    }
+    @keyframes ptrSpin { to { transform: rotate(360deg); } }
+    /* 下拉时：顶栏与内容区整体下移，不带动效；松手后带动画回弹 */
+    body.ptr-ease .header, body.ptr-ease .main { transition: transform 0.25s ease; }
+    body > .header, body > .main { will-change: transform; }
   </style>
 </head>
 <body>
+  <div class="ptr" id="ptr"><div class="ptr-spin" id="ptr-spin" style="display:none"></div><span class="ptr-text" id="ptr-text">下拉刷新</span></div>
   <div class="header">
     <div class="logo"><img id="logo-img" alt="" style="width:100%;height:100%;object-fit:contain"></div>
     <div class="brand">
@@ -582,6 +601,92 @@
       initLock();
       renderGreeting();
       await loadConfig();
+    }
+
+    // ===== 下拉刷新（仅触屏设备）=====
+    // 页面滚到顶部后继续往下拉：顶栏与内容区跟手下移，拉过阈值后松手即重新加载卡片
+    var PTR_TRIGGER = 70;   // 松手触发刷新的下拉距离
+    var PTR_HOLD = 52;      // 刷新过程中停留的距离
+    var PTR_START = 6;      // 判定为下拉的最小手指位移
+    var ptr = { pulling: false, refreshing: false, startY: 0, lastY: 0, dist: 0 };
+
+    function initPullRefresh() {
+      if (!IS_TOUCH) return;
+      var el = document.getElementById('ptr');
+      var text = document.getElementById('ptr-text');
+      var spin = document.getElementById('ptr-spin');
+
+      // 下拉距离做阻尼，越拉越沉
+      function damp(dy) { return Math.round(Math.min(dy, 260) * 0.55); }
+      function setDist(d) {
+        ptr.dist = d;
+        document.body.classList.remove('ptr-ease');
+        var t = 'translateY(' + d + 'px)';
+        document.querySelector('.header').style.transform = t;
+        document.querySelector('.main').style.transform = t;
+      }
+      function setText(msg, loading) {
+        text.textContent = msg;
+        spin.style.display = loading ? '' : 'none';
+        text.style.marginLeft = loading ? '14px' : '';
+      }
+      function reset() {
+        document.body.classList.add('ptr-ease');
+        document.querySelector('.header').style.transform = '';
+        document.querySelector('.main').style.transform = '';
+        el.classList.remove('show');
+        ptr.pulling = false; ptr.dist = 0;
+      }
+      function ignored(target) {
+        // 拖拽手柄、输入框和展开的外观面板里的手势不用于下拉
+        return !!target.closest('.drag-grip, input, textarea, select, .ap-panel, #search-panel');
+      }
+
+      document.addEventListener('touchstart', function (e) {
+        if (ptr.refreshing || e.touches.length !== 1) return;
+        ptr.startY = ptr.lastY = e.touches[0].clientY;
+        ptr.pulling = false;
+        ptr.ignore = ignored(e.target) || !!drag;
+      }, { passive: true });
+
+      document.addEventListener('touchmove', function (e) {
+        if (ptr.refreshing || e.touches.length !== 1 || ptr.ignore) return;
+        var y = e.touches[0].clientY;
+        if (!ptr.pulling) {
+          // 同一手势里先向上滚回顶部、再继续往下拉，也能触发：以刚到顶部时的位置为起点
+          if (window.scrollY <= 0 && y - ptr.lastY > 0 && y - ptr.startY > PTR_START) {
+            ptr.pulling = true;
+            ptr.startY = ptr.lastY;
+          } else {
+            ptr.lastY = y;
+            return;
+          }
+        }
+        // 已经在下拉：接管这次手势，不再交给页面滚动
+        if (e.cancelable) e.preventDefault();
+        var d = damp(y - ptr.startY);
+        setDist(d);
+        el.classList.add('show');
+        setText(d >= PTR_TRIGGER ? '松开刷新' : '下拉刷新', false);
+      }, { passive: false });
+
+      function finish() {
+        if (!ptr.pulling || ptr.refreshing) return;
+        if (ptr.dist < PTR_TRIGGER) { reset(); return; }
+        // 触发刷新：停在提示位置，加载完成后回弹
+        ptr.refreshing = true;
+        document.body.classList.add('ptr-ease');
+        var t = 'translateY(' + PTR_HOLD + 'px)';
+        document.querySelector('.header').style.transform = t;
+        document.querySelector('.main').style.transform = t;
+        setText('刷新中', true);
+        loadConfig().then(function () {
+          // 至少停留 400ms，避免一闪而过
+          setTimeout(function () { ptr.refreshing = false; reset(); }, 400);
+        });
+      }
+      document.addEventListener('touchend', finish);
+      document.addEventListener('touchcancel', function () { if (ptr.pulling && !ptr.refreshing) reset(); });
     }
 
     // 搜索框上方的问候语：按时间段 + 当天日期
@@ -728,6 +833,7 @@
     var GRIP_HTML = '<div class="drag-grip" title="拖动排序" onclick="event.stopPropagation();return false">' +
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/><circle cx="15" cy="18" r="2"/></svg></div>';
     if (IS_TOUCH) document.getElementById('drag-hint').textContent = '按住卡片右侧的手柄拖动可调整位置，松开后自动保存';
+    initPullRefresh();
 
     function onPointerDown(e, id) {
       if (currentSort !== 'custom') return;
