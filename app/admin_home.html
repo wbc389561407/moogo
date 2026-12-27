@@ -2134,9 +2134,10 @@ body {padding-bottom: 40px;}
       }
       if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
         navigator.clipboard.writeText(navUrl).then(done, function() {
-          if (!tryExec()) fallbackDialog();
+          if (tryExec()) done(); else fallbackDialog();
         });
-      } else if (!tryExec()) fallbackDialog();
+      } else if (tryExec()) done();
+      else fallbackDialog();
     }
     // 是否运行在手机飞牛 App 的内嵌 WebView 中（与官方 SDK 判定移动端的 UA 标记一致）
     function isFnosMobileApp() {

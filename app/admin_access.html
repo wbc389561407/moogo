@@ -751,14 +751,47 @@ html[data-page-kind="password"] #card-secret, html[data-page-kind="secret"] #car
       document.getElementById('sec-secret-hint').textContent = '已生成随机路径，点击「保存」后生效，旧链接立即失效';
     }
 
+    /* 与主页的复制逻辑保持一致。手机上自动复制可能被内嵌浏览器拦截（http 页面或 WebView 没有剪贴板权限）：
+       先试系统剪贴板接口，失败再用 execCommand，仍失败则自动选中地址供长按复制 */
     function copyNavUrl() {
       var text = accessState && accessState.nav_url;
       if (!text) return;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function() { showToast('已复制'); }, function() { showToast('复制失败，请手动选择地址复制', 'err'); });
-      } else {
-        showToast('当前浏览器不支持自动复制，请手动选择地址复制', 'err');
+      var done = function() { showToast('已复制'); };
+      function tryExec() {
+        var input = document.createElement('textarea');
+        input.value = text;
+        input.setAttribute('readonly', '');
+        input.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
+        document.body.appendChild(input);
+        input.focus(); input.select();
+        try { input.setSelectionRange(0, text.length); } catch (e) {}
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(input);
+        return ok;
       }
+      function fallbackDialog() {
+        showToast('复制失败，请长按地址手动复制', 'err');
+        // 自动选中页面上的地址，手机上直接长按即可复制
+        var el = document.getElementById('sec-nav-url');
+        if (el) {
+          el.style.whiteSpace = 'normal'; el.style.wordBreak = 'break-all';
+          var sel = window.getSelection();
+          if (sel && document.createRange) {
+            var range = document.createRange();
+            range.selectNodeContents(el);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        }
+      }
+      // 没有 isSecureContext 时 navigator.clipboard 根本不可用（http 页面），直接走兜底，避免一次注定失败的调用
+      if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, function() {
+          if (tryExec()) done(); else fallbackDialog();
+        });
+      } else if (tryExec()) done();
+      else fallbackDialog();
     }
 
     // 保存类按钮防重复点击：从点击那一刻起禁用（包括确认弹窗打开期间），
