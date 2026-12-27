@@ -38,7 +38,7 @@
 
 ## 功能
 
-当前版本 v1.3.57。
+当前版本 v1.3.59。
 
 ### 功能总览
 
@@ -137,7 +137,7 @@
 
 安装向导中**必须设置**安全密码（4–64 位）。开启后，打开导航页会先进入密码页，输入正确后进入导航页；同一设备 24 小时内免输。
 
-- **安装后修改或关闭**：管理页 → 「访问安全」，可以修改密码、退出所有已登录设备，或关闭「需要安全密码」改为允许直接访问
+- **安装后修改或关闭**：管理页 → 「安全密码」，可以修改密码、退出所有已登录设备，或关闭「需要安全密码」改为允许直接访问。密码默认以圆点显示，点输入框右侧的眼睛按钮可查看；从旧版本升级后，重新输入并保存一次即可显示
 - **已登录的设备**：导航页右上角的锁形按钮可立即锁定，重新打开需再次输入密码
 - **防猜解**：同一设备连续输错 5 次，锁定 5 分钟
 - **从旧版本升级**：默认仍是允许直接访问，需要时在管理页开启（开启前先填写密码）
@@ -149,6 +149,7 @@
 - **留空** — 直接访问 `http://IP:端口/` 打开导航页
 - **填写（如 `mypath`）** — `http://IP:端口/` 返回 `are you ok ?`，只有 `http://IP:端口/mypath` 才能打开导航页（设 24h cookie，API 请求放行）
 - **路径要求** — 字母、数字和 `- _ . ~`，1–64 位
+- **清除** — 已有安全入口时，设置页会显示「清除安全入口」按钮，点击并确认后即可关闭，不用手动清空输入框
 
 管理页修改安全入口后，旧链接和旧的访问凭证立即失效，已打开导航页的设备需要用新地址重新访问；已输入安全密码的设备也需要重新登录。
 
@@ -235,16 +236,16 @@ moogo/
 
 ### 方式一：飞牛应用中心
 
-1. 将 `moogo-1.3.57.fpk` 文件传到飞牛 NAS
+1. 将 `moogo-1.3.59.fpk` 文件传到飞牛 NAS
 2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
 3. 选择 FPK 文件，按向导设置安全密码（必填），并配置端口和安全入口
 
 ### 方式二：SSH 命令行
 
 ```bash
-scp moogo-1.3.57.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.59.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.57.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.59.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -325,10 +326,10 @@ fnpack build --nosign
 
 ```bash
 # Linux / macOS
-mv moogo.fpk moogo-1.3.57.fpk
+mv moogo.fpk moogo-1.3.59.fpk
 
 # Windows PowerShell
-Rename-Item moogo.fpk moogo-1.3.57.fpk
+Rename-Item moogo.fpk moogo-1.3.59.fpk
 ```
 
 > 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
@@ -344,19 +345,19 @@ Rename-Item moogo.fpk moogo-1.3.57.fpk
 
 ```bash
 # 打 tag 触发自动打包（确保 manifest 中 version 与 tag 一致）
-git tag v1.3.57
-git push origin v1.3.57
+git tag v1.3.59
+git push origin v1.3.59
 ```
 
 ### 安装到飞牛设备
 
 ```bash
 # 传到飞牛设备
-scp moogo-1.3.57.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.59.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
 
 # 安装并启动
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.57.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.59.fpk
 sudo appcenter-cli start moogo
 ```
 

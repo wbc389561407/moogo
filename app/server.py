@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.57"
+APP_VERSION = "1.3.59"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -612,6 +612,9 @@ def _access_state():
 @require_admin
 def api_access(req):
     """读取 / 修改导航页访问设置（不返回密码哈希）。
+
+    返回值里的 password 是安全密码明文，供管理页回显；该接口只在飞牛网关侧提供且要求管理员权限，
+    9800 公开端口的任何响应都不包含它。
 
     POST: password_enabled 是否需要安全密码（不传 = 不修改）；password 为新密码（留空表示不修改）；
           logout_all 使所有已登录状态失效；

@@ -8,7 +8,8 @@ moogo — access_store.py
     {
         "version": 1,
         "password_enabled": true,      # 是否要求输入安全密码
-        "password_hash": "pbkdf2_sha256$<迭代次数>$<salt>$<digest>",   # 只存哈希，不存明文
+        "password_hash": "pbkdf2_sha256$<迭代次数>$<salt>$<digest>",   # 登录时校验用（加盐哈希，不可逆）
+        "password_plain": "1234",       # 密码明文，供管理页回显；没有这个键 = 旧版本设置的密码，需在管理页重新保存一次
         "session_key": "<64 位十六进制>",  # 签名 cookie 用；改密码或「退出所有设备」时更换
         "secret_path": "mypath",         # 安全入口路径（空字符串 = 不启用）；没有这个键时用安装向导的值
         "tour_done": true,              # 新手引导是否已完成；没有这个键（全新安装或从旧版本升级）表示还没看过，会引导一次
@@ -16,7 +17,8 @@ moogo — access_store.py
     }
 
 单独成文件、不放进 nav_items.json：导航数据会经 /api/nav/config 返回给 9800 端口的访问者，
-密码哈希不能出现在其中。该文件只由本模块读写，管理接口只返回「是否已设置」。
+密码哈希不能出现在其中。该文件只由本模块读写。密码明文只经管理接口（飞牛网关、仅管理员）返回给管理页，
+不出现在导航数据接口和 9800 公开端口的任何响应里。
 
 仅依赖 Python 标准库（hashlib / hmac / secrets）。
 """
@@ -60,7 +62,7 @@ _failures = {}              # ip -> {"count": n, "first": ts, "locked_until": ts
 
 
 def _default():
-    return {"version": 1, "password_enabled": False, "password_hash": "", "session_key": ""}
+    return {"version": 1, "password_enabled": False, "password_hash": "", "password_plain": "", "session_key": ""}
 
 
 def _load():
@@ -298,11 +300,17 @@ def validate_secret_path(value):
 
 
 def get_state():
-    """供管理页展示；不包含密码哈希和签名密钥"""
-    data = _load()
+    """供管理页展示；不包含密码哈希和签名密钥。
+
+    password 是密码明文（供管理页回显），只在飞牛网关侧的管理接口里返回；
+    password_readable 为 False 表示密码是旧版本设置的，还没有保存明文，需在管理页重新保存一次才能显示。
+    """
+    plain = _load().get("password_plain")
     return {
-        "password_enabled": bool(data.get("password_enabled")),
-        "has_password": bool(data.get("password_hash")),
+        "password_enabled": bool(_load().get("password_enabled")),
+        "has_password": bool(_load().get("password_hash")),
+        "password": plain if isinstance(plain, str) else "",
+        "password_readable": bool(plain),
         "secret_path": get_secret_path(),
         "config_error": _config_error,
         "session_hours": SESSION_TTL // 3600,
@@ -337,6 +345,7 @@ def configure(password_enabled=None, new_password=None, logout_all=False, secret
         data["password_enabled"] = password_enabled
         if new_hash:
             data["password_hash"] = new_hash
+            data["password_plain"] = new_password
         # 路径确实变了才更换签名密钥；没有变化时也要写回，表示「管理页保存过」
         secret_changed = secret_path is not None and secret_path != get_secret_path()
         if secret_path is not None:
@@ -375,6 +384,7 @@ def init_from_env(raw_password, raw_secret=""):
             return
         data["password_enabled"] = True
         data["password_hash"] = hash_password(raw_password)
+        data["password_plain"] = raw_password
         try:
             _save(data)
         except Exception:

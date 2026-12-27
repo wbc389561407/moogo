@@ -129,6 +129,16 @@ a { color: var(--primary); }
 .sec-status b { color: var(--text); font-weight: 600; }
 .secret-input-row { display: flex; gap: 8px; }
 .secret-input-row input { flex: 1; min-width: 0; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+/* ===== 密码输入行：输入框 + 右侧「显示 / 隐藏」按钮 ===== */
+.pw-row { display: flex; gap: 8px; }
+.pw-row input { flex: 1; min-width: 0; }
+.pw-toggle { flex: 0 0 auto; width: 42px; height: 38px; padding: 0; justify-content: center; color: var(--muted); background: var(--input-bg); box-shadow: none; }
+.pw-toggle svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.pw-toggle:hover { color: var(--primary); }
+.pw-toggle .icon-eye-off { display: none; }
+.pw-toggle.is-on { color: var(--primary); border-color: var(--btn-hover-border); background: var(--btn-hover-bg); }
+.pw-toggle.is-on .icon-eye { display: none; }
+.pw-toggle.is-on .icon-eye-off { display: block; }
 .secret-url { padding: 9px 12px; border: 1px solid var(--border-light); border-radius: var(--r-sm); background: var(--border-light); font-size: 13px; color: var(--text); word-break: break-all; line-height: 1.6; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
 /* ===== 弹窗内的图标编辑 ===== */
 .icon-edit.dragover { border-color: var(--primary); background: var(--primary-l); }
@@ -257,6 +267,8 @@ a { color: var(--primary); }
   .secret-input-row { flex-wrap: wrap; }
   .secret-input-row input { flex: 1 1 100%; }
   .secret-input-row .btn { flex: 1 1 100%; justify-content: center; }
+  /* 密码行的眼睛按钮保持固定宽度，始终贴在输入框右侧，不占满整行 */
+  .pw-toggle { width: 44px; height: 42px; flex: 0 0 44px; }
   .secret-url { font-size: 12px; }
   /* ===== 批量操作条：贴屏幕两侧，可换行 ===== */
   .batch-bar.show { transform: none; }
@@ -364,7 +376,13 @@ html[data-page-kind="password"] #card-secret, html[data-page-kind="secret"] #car
         <div class="form-grid" style="margin-top:20px">
           <div class="field full">
             <label>安全密码</label>
-            <input id="sec-password" type="password" autocomplete="new-password" maxlength="64" placeholder="4–64 位">
+            <div class="pw-row">
+              <input id="sec-password" type="password" autocomplete="off" spellcheck="false" maxlength="64" placeholder="4–64 位">
+              <button class="btn pw-toggle" type="button" id="sec-pw-toggle" aria-label="显示密码" aria-pressed="false" title="显示密码">
+                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 4.24A10.1 10.1 0 0 1 12 4c6.4 0 10 8 10 8a17.6 17.6 0 0 1-2.16 3.19"/><path d="M6.61 6.61A17.9 17.9 0 0 0 2 12s3.6 8 10 8a9.7 9.7 0 0 0 5.39-1.61"/><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M2 2l20 20"/></svg>
+              </button>
+            </div>
             <small id="sec-pw-hint"></small>
           </div>
         </div>
@@ -399,6 +417,7 @@ html[data-page-kind="password"] #card-secret, html[data-page-kind="secret"] #car
         <div class="page-actions" style="margin-top:18px; justify-content:flex-start">
           <button class="btn btn-primary" type="button" onclick="saveSecret()" id="sec-secret-save">保存</button>
           <button class="btn" type="button" onclick="copyNavUrl()" id="sec-copy" style="display:none">复制地址</button>
+          <button class="btn btn-danger-solid" type="button" onclick="clearSecret()" id="sec-clear" style="display:none">清除安全入口</button>
         </div>
       </div>
     </div>
@@ -682,10 +701,23 @@ html[data-page-kind="password"] #card-secret, html[data-page-kind="secret"] #car
       var s = accessState;
       if (!s) return;
       document.getElementById('sec-enabled').checked = !!s.password_enabled;
-      document.getElementById('sec-password').value = '';
-      document.getElementById('sec-pw-hint').textContent = s.has_password
-        ? '已设置。留空表示不修改，填写新密码并保存即替换'
-        : '尚未设置，开启前必须填写';
+      // 密码框默认显示圆点：已保存明文的密码直接回显，点眼睛可查看
+      var pwInput = document.getElementById('sec-password');
+      pwInput.type = 'password';
+      var showBtn = document.getElementById('sec-pw-toggle');
+      showBtn.classList.remove('is-on');
+      showBtn.setAttribute('aria-pressed', 'false');
+      showBtn.setAttribute('aria-label', '显示密码');
+      showBtn.title = '显示密码';
+      pwInput.value = s.password_readable ? (s.password || '') : '';
+      pwInput.placeholder = s.has_password ? '重新输入一次以启用显示' : '4–64 位';
+      if (s.password_readable) {
+        document.getElementById('sec-pw-hint').textContent = '点击右侧按钮可查看密码；修改后点击「保存」生效';
+      } else if (s.has_password) {
+        document.getElementById('sec-pw-hint').textContent = '已设置。重新输入一次并保存后，这里就能显示密码';
+      } else {
+        document.getElementById('sec-pw-hint').textContent = '尚未设置，开启前必须填写';
+      }
       document.getElementById('sec-logout').style.display = s.has_password ? '' : 'none';
       document.getElementById('sec-status').innerHTML =
         '当前状态：<b>' + (s.password_enabled ? '需要安全密码' : '允许直接访问') + '</b>' +
@@ -699,7 +731,10 @@ html[data-page-kind="password"] #card-secret, html[data-page-kind="secret"] #car
       var input = document.getElementById('sec-secret');
       if (document.activeElement !== input) input.value = s.secret_path || '';
       document.getElementById('sec-nav-url').textContent = s.nav_url || '';
-      document.getElementById('sec-copy').style.display = s.secret_enabled ? '' : 'none';
+      var enabled = !!s.secret_enabled;
+      document.getElementById('sec-copy').style.display = enabled ? '' : 'none';
+      // 已有安全入口时才显示「清除」；没有入口时清除没有意义
+      document.getElementById('sec-clear').style.display = enabled ? '' : 'none';
     }
 
     function randomSecret() {
@@ -773,14 +808,47 @@ html[data-page-kind="password"] #card-secret, html[data-page-kind="secret"] #car
       }
     }
 
+    // 清除安全入口：与「把输入框清空后保存」效果相同，但不需要用户自己想到要去清空输入框。
+    // 需要确认，因为清除后旧链接立即失效，局域网内任何设备都能直接打开导航页。
+    async function clearSecret() {
+      if (!accessState || !accessState.secret_enabled) return;
+      var msg = '清除后，专属地址立即失效，局域网内的任何设备都可以直接打开导航页';
+      msg += accessState.password_enabled ? '（仍需输入安全密码）' : '';
+      msg += '。';
+      if (!(await askConfirm({title: '清除安全入口？', desc: msg, danger: 'danger', okText: '清除'}))) return;
+      try {
+        var data = await sendJSON(API_BASE + '/api/access', 'POST', {secret_path: ''});
+        if (!data.ok) throw new Error(data.error || '清除失败');
+        accessState = data;
+        renderAccess();
+        document.getElementById('sec-secret-hint').textContent = '只能包含字母、数字和 - _ . ~，长度 1–64 位；修改后保存即生效';
+        showToast('已清除安全入口');
+      } catch (e) {
+        showToast(e.message || '清除失败', 'err');
+      }
+    }
+
     async function saveAccess() {
       var enabled = document.getElementById('sec-enabled').checked;
       var pwd = document.getElementById('sec-password').value;
+      // 已保存明文的密码会回显在输入框里；内容没有变化时不发送 password，
+      // 否则会重算哈希并更换签名密钥，把所有已登录设备踢下线
+      var pwdChanged = accessState && accessState.password_readable
+        ? (pwd !== (accessState.password || ''))
+        : (pwd !== '');
       // 开启时密码必填：之前没设置过，或本次要换成新密码
       if (enabled && pwd === '' && !(accessState && accessState.has_password)) {
         showToast('请先填写安全密码', 'err');
         document.getElementById('sec-password').focus();
         return;
+      }
+      if (pwdChanged && accessState && accessState.has_password && pwd !== '') {
+        var okPw = await askConfirm({
+          title: '修改安全密码？',
+          desc: '所有设备（包括已登录的设备）都需要用新密码重新登录。',
+          okText: '保存'
+        });
+        if (!okPw) return;
       }
       if (!enabled && accessState && accessState.password_enabled) {
         var okOff = await askConfirm({
@@ -795,7 +863,7 @@ html[data-page-kind="password"] #card-secret, html[data-page-kind="secret"] #car
         }
       }
       try {
-        var data = await sendJSON(API_BASE + '/api/access', 'POST', {password_enabled: enabled, password: pwd || null});
+        var data = await sendJSON(API_BASE + '/api/access', 'POST', {password_enabled: enabled, password: pwdChanged ? (pwd || null) : null});
         if (!data.ok) throw new Error(data.error || '保存失败');
         accessState = data;
         renderAccess();
@@ -842,7 +910,20 @@ html[data-page-kind="password"] #card-secret, html[data-page-kind="secret"] #car
 
 
     saveSecret = withBusy('sec-secret-save', saveSecret);
+    clearSecret = withBusy('sec-clear', clearSecret);
     saveAccess = withBusy('sec-save', saveAccess);
+
+    // 密码框右侧的「显示 / 隐藏」按钮：在圆点和明文之间切换
+    document.getElementById('sec-pw-toggle').addEventListener('click', function() {
+      var input = document.getElementById('sec-password');
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      this.classList.toggle('is-on', show);
+      this.setAttribute('aria-pressed', show ? 'true' : 'false');
+      var label = show ? '隐藏密码' : '显示密码';
+      this.setAttribute('aria-label', label);
+      this.title = label;
+    });
 
 
     // 页面间的相对链接统一加上网关前缀

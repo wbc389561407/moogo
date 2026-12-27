@@ -189,7 +189,7 @@ if not (ip.is_private or ip.is_loopback or ip.is_link_local):
 
 导航页可要求输入安全密码（`access_store.py`）：
 
-- **存储**：只保存加盐 PBKDF2-SHA256 哈希（120000 次迭代），不保存明文；设置文件权限 `0600`，且不会出现在任何导航数据接口中
+- **存储**：保存加盐 PBKDF2-SHA256 哈希（120000 次迭代，登录时校验用）和密码明文（管理页回显用）；设置文件权限 `0600`，密码不出现在任何导航数据接口中。密码明文只经飞牛网关侧的管理接口（要求管理员权限）返回，9800 公开端口的任何响应都不包含它
 - **登录状态**：签名 cookie（`HttpOnly` + `SameSite=Lax`，24 小时）；修改密码或点「退出所有已登录设备」后，签名密钥更换，所有登录状态立即失效
 - **防猜解**：同一 IP 连续输错 5 次锁定 5 分钟；密码比对使用恒定时间比较
 - **与安全入口叠加**：两项同时开启时，必须先通过安全入口再输入密码
@@ -240,7 +240,7 @@ moogo 的网络请求范围严格限制在**局域网内**：
 | 导航配置 | `/vol1/@appdata/moogo/nav_items.json` | 卡片配置、分类、排序 |
 | 图标文件 | `/vol1/@appdata/moogo/icons/` | favicon 和应用图标缓存 |
 | 采集数据 | `/vol1/@appdata/moogo/scanner_data.json` | 端口扫描结果（root 写入） |
-| 访问设置 | `/vol1/@appdata/moogo/access_settings.json` | 安全密码哈希、登录签名密钥（不含明文） |
+| 访问设置 | `/vol1/@appdata/moogo/access_settings.json` | 安全密码哈希与明文、登录签名密钥 |
 | 应用日志 | `/vol1/@appdata/moogo/app.log` | 运行日志 |
 | 应用代码 | `/vol1/@appcenter/moogo/` | 应用安装目录（只读） |
 
