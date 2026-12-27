@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.50"
+APP_VERSION = "1.3.57"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -704,12 +704,16 @@ def index(req):
     return _admin_page("admin_home.html")
 
 
-# 管理页拆成多个独立页面：主页 + 卡片 / 访问安全 / 高级工具。只读页面本身，接口另有鉴权。
+# 管理页拆成多个独立页面：主页 + 卡片 / 安全密码 / 安全入口 / 高级工具。只读页面本身，接口另有鉴权。
+# 安全密码与安全入口共用 admin_access.html，由第二个元素决定页面渲染哪一部分。
 _ADMIN_PAGES = {
     "cards": "admin_cards.html",
-    "access": "admin_access.html",
+    "password": ("admin_access.html", "password"),
+    "secret": ("admin_access.html", "secret"),
     "tools": "admin_tools.html",
 }
+# 旧地址兼容：1.3.50 及更早版本的「访问安全」页，现拆成两个页面，跳到安全密码页
+_ADMIN_REDIRECTS = {"access": "password"}
 
 
 def _admin_page(filename):
@@ -720,13 +724,36 @@ def _admin_page(filename):
         return Response("Error loading admin page", 500)
 
 
+def _admin_access_page(kind):
+    """安全密码页 / 安全入口页：共用 admin_access.html，按 kind 决定显示哪张设置卡片。
+
+    页面地址分别是 /app/moogo/password 和 /app/moogo/secret；
+    模板中的 {{PAGE_KIND}} 占位符替换为 password 或 secret，前端脚本据此设置标题并只显示对应卡片。
+    """
+    try:
+        with open(os.path.join(APP_DIR, "admin_access.html"), "r", encoding="utf-8") as f:
+            html = f.read()
+    except Exception:
+        return Response("Error loading admin page", 500)
+    html = html.replace("{{PAGE_KIND}}", kind)
+    return Response(html, content_type="text/html; charset=utf-8")
+
+
 @app.route(GW + "/<page>")
 def admin_subpage(req, page):
-    """管理子页面：/app/moogo/cards、/app/moogo/access、/app/moogo/tools"""
-    filename = _ADMIN_PAGES.get(page)
-    if not filename:
+    """管理子页面：/app/moogo/cards、/app/moogo/password、/app/moogo/secret、/app/moogo/tools。
+
+    旧地址 /app/moogo/access 已拆成 password 和 secret 两页，这里跳转到安全密码页。
+    """
+    target = _ADMIN_REDIRECTS.get(page)
+    if target:
+        return _redirect(GW + "/" + target)
+    entry = _ADMIN_PAGES.get(page)
+    if not entry:
         return Response("Not found", 404)
-    return _admin_page(filename)
+    if isinstance(entry, tuple):
+        return _admin_access_page(entry[1])
+    return _admin_page(entry)
 
 
 @app.route(GW + "/logo.png")
