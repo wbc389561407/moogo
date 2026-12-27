@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.45"
+APP_VERSION = "1.3.50"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -700,11 +700,33 @@ _register_nav_api(app, GW, guard=require_admin, extended=True)
 
 @app.route(GW)
 def index(req):
-    """管理页面 — 返回独立 HTML 文件（/app/moogo 与 /app/moogo/ 等价）"""
+    """管理页面 — 主页（/app/moogo 与 /app/moogo/ 等价）"""
+    return _admin_page("admin_home.html")
+
+
+# 管理页拆成多个独立页面：主页 + 卡片 / 访问安全 / 高级工具。只读页面本身，接口另有鉴权。
+_ADMIN_PAGES = {
+    "cards": "admin_cards.html",
+    "access": "admin_access.html",
+    "tools": "admin_tools.html",
+}
+
+
+def _admin_page(filename):
+    """返回管理页面的 HTML 文件"""
     try:
-        return _read_html("admin_page.html")
+        return _read_html(filename)
     except Exception:
         return Response("Error loading admin page", 500)
+
+
+@app.route(GW + "/<page>")
+def admin_subpage(req, page):
+    """管理子页面：/app/moogo/cards、/app/moogo/access、/app/moogo/tools"""
+    filename = _ADMIN_PAGES.get(page)
+    if not filename:
+        return Response("Not found", 404)
+    return _admin_page(filename)
 
 
 @app.route(GW + "/logo.png")
