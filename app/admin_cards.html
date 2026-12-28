@@ -163,6 +163,9 @@ a { color: var(--primary); }
 .field textarea { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 12.5px; resize: vertical; line-height: 1.6; }
 .field input:focus, .field textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-l); }
 .field small { display: block; font-size: 11px; color: var(--muted); margin-top: 5px; }
+.url-detect-row {display: flex; gap: 8px; align-items: center;}
+.url-detect-row input {flex: 1 1 auto; min-width: 0;}
+.url-detect-row .btn {flex: 0 0 auto; white-space: nowrap;}
 .check-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--border-light); border-radius: var(--r-sm); font-size: 13px; cursor: pointer; }
 /* 访问安全 */
 .sec-title { font-size: 14px; font-weight: 700; }
@@ -513,7 +516,7 @@ body { padding-bottom: 40px; }
           </div>
           <div class="icon-info">
             <div class="icon-info-title">图标 <span class="icon-tag" id="icon-tag">自动获取</span></div>
-            <div class="icon-hint">点击左侧或拖拽图片更换。位图会进入裁剪框并保存为 256×256；SVG / ICO 原样上传，不超过 512KB</div>
+            <div class="icon-hint">保存后自动获取网站图标；也可点击左侧或拖拽图片更换。位图会进入裁剪框并保存为 256×256；SVG / ICO 原样上传，不超过 512KB</div>
             <div class="icon-ops">
               <input type="file" id="icon-file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.ico,image/*" style="display:none">
               <button class="btn btn-sm" type="button" onclick="pickIconFile()">选择图片</button>
@@ -536,19 +539,23 @@ body { padding-bottom: 40px; }
             </div>
           </div>
         </div>
-        <div class="form-grid" id="create-fields" style="display:none">
-          <div class="field full"><label>访问地址（URL）</label><input id="edit-url" type="text" placeholder="http://192.168.x.x:port"></div>
-          <div class="field"><label>端口</label><input id="edit-port" type="number" placeholder="如 8080"></div>
-        </div>
         <div class="form-grid">
-          <div class="field" id="field-name"><label>名称</label><input id="edit-name" type="text" placeholder="如 qBittorrent"></div>
+          <div class="field full">
+            <label>主地址</label>
+            <div class="url-detect-row">
+              <input id="edit-url" type="text" placeholder="http://192.168.x.x:8080">
+              <button class="btn" type="button" id="btn-detect" onclick="detectUrl()">自动识别</button>
+            </div>
+            <small>必填，卡片默认打开的地址。填写后点「自动识别」，自动填入名称、端口和图标</small>
+          </div>
+          <div class="field full">
+            <label>备用地址</label>
+            <textarea id="edit-endpoints" rows="3" placeholder="http://10.0.0.5:8080&#10;https://nas.example.com"></textarea>
+            <small>可选，一行一个。主地址打不开时自动改用备用地址</small>
+          </div>
+          <div class="field" id="field-name"><label>名称</label><input id="edit-name" type="text" placeholder="留空则自动获取"><small>留空时自动使用网站名称</small></div>
           <div class="field"><label>点击次数</label><input id="edit-clicks" type="number" min="0"></div>
           <div class="field full"><label>备注</label><input id="edit-remark" type="text" placeholder="可选"></div>
-          <div class="field full">
-            <label>访问地址列表</label>
-            <textarea id="edit-endpoints" rows="4" placeholder="http://192.168.1.100:8080&#10;https://nas.example.com&#10;http://10.0.0.5:8080"></textarea>
-            <small>每行一个，点击卡片时自动探测最快的地址</small>
-          </div>
           <label class="check-row full">
             <input type="checkbox" id="edit-visible"> 显示在导航页
           </label>
@@ -1446,14 +1453,14 @@ body { padding-bottom: 40px; }
       var item = navData.items.find(function(i) { return i.id === id; });
       if (!item) return;
       document.getElementById('modal-title').textContent = '编辑卡片';
-      document.getElementById('create-fields').style.display = 'none';
       document.getElementById('edit-id').value = item.id;
       document.getElementById('edit-name').value = item.name || '';
       document.getElementById('edit-clicks').value = item.click_count || 0;
       document.getElementById('edit-remark').value = item.remark || '';
       document.getElementById('edit-visible').checked = item.visible !== false;
+      document.getElementById('edit-url').value = item.url || '';
       var eps = item.endpoints || (item.url ? [item.url] : []);
-      document.getElementById('edit-endpoints').value = eps.join('\n');
+      document.getElementById('edit-endpoints').value = eps.slice(1).join('\n');
       var iconUrl = item.icon ? (item.icon.startsWith('http') ? item.icon : API_BASE + item.icon) : null;
       resetIconState(iconUrl, item.icon_source || 'auto');
       document.getElementById('modal-overlay').classList.add('show');
@@ -1462,10 +1469,8 @@ body { padding-bottom: 40px; }
 
     function openCreateModal() {
       document.getElementById('modal-title').textContent = '创建卡片';
-      document.getElementById('create-fields').style.display = 'grid';
       document.getElementById('edit-id').value = '';
       document.getElementById('edit-url').value = '';
-      document.getElementById('edit-port').value = '';
       document.getElementById('edit-name').value = '';
       document.getElementById('edit-endpoints').value = '';
       document.getElementById('edit-clicks').value = '0';
@@ -1474,6 +1479,60 @@ body { padding-bottom: 40px; }
       resetIconState(null, 'auto');
       document.getElementById('modal-overlay').classList.add('show');
       setTimeout(function() { document.getElementById('edit-url').focus(); }, 50);
+    }
+
+    // ===== 自动识别：访问主地址，取网页标题、端口和图标填入弹窗 =====
+    // 端口不用单独填：保存时由主地址自动得出，这里只在提示里告诉用户识别到的端口
+    var detectBusy = false;
+
+    function b64ToBlob(b64, mime) {
+      var bin = atob(b64), n = bin.length, arr = new Uint8Array(n);
+      for (var i = 0; i < n; i++) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], {type: mime || 'application/octet-stream'});
+    }
+
+    async function detectUrl() {
+      if (detectBusy) return;
+      var url = document.getElementById('edit-url').value.trim();
+      if (!url) { showToast('请先填写主地址', 'err'); return; }
+      var btn = document.getElementById('btn-detect');
+      detectBusy = true;
+      btn.disabled = true;
+      btn.textContent = '识别中…';
+      var filled = [], missed = [];
+      try {
+        var data = await sendJSON(API_BASE + '/api/nav/detect', 'POST', {url: url});
+        if (!data.ok) throw new Error(data.error || '识别失败');
+        // 名称：用户没填，或还是上次自动填入的值时才覆盖，不冲掉手动输入的内容
+        var nameEl = document.getElementById('edit-name');
+        if (data.name) {
+          if (!nameEl.value.trim() || nameEl.value === detectUrl.autoName) {
+            nameEl.value = data.name;
+            detectUrl.autoName = data.name;
+            filled.push('名称「' + data.name + '」');
+          }
+        } else {
+          missed.push('名称');
+        }
+        renderIconState();
+        if (data.icon) {
+          var ext = { 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'image/jpeg': 'jpg' }[data.mime]
+            || (data.mime || 'png').split('/')[1];
+          // 识别到的图标直接使用，不进裁剪框
+          setIconFile(b64ToBlob(data.icon, data.mime), 'auto-icon.' + ext);
+          filled.push('图标');
+        } else {
+          missed.push('图标');
+        }
+        if (data.port) filled.push('端口 ' + data.port);
+        showToast('已自动填入：' + filled.join('、') + (missed.length ? '（没有识别到' + missed.join('、') + '，可手动填写）' : ''));
+      } catch (e) {
+        showToast('自动识别失败：' + (e.message || e), 'err');
+      } finally {
+        detectBusy = false;
+        btn.disabled = false;
+        btn.textContent = '自动识别';
+      }
     }
 
     function closeModal() {
@@ -1486,23 +1545,18 @@ body { padding-bottom: 40px; }
       var id = document.getElementById('edit-id').value;
       var isCreate = !id;
       var name = document.getElementById('edit-name').value;
-      if (!name) { showToast('请输入名称', 'err'); return; }
-
+      // 主地址必填；备用地址一行一个，与主地址合并成地址列表（第一项是主地址）
+      var url = document.getElementById('edit-url').value.trim();
+      if (!url) { showToast('请输入主地址', 'err'); return; }
       var rawEps = document.getElementById('edit-endpoints').value;
-      var endpoints = rawEps.split('\n').map(function(s) { return s.trim(); }).filter(function(s) { return s; });
+      var endpoints = [url].concat(rawEps.split('\n').map(function(s) { return s.trim(); }).filter(function(s) { return s; }));
 
       var saved = true;
       if (isCreate) {
-        var url = document.getElementById('edit-url').value;
-        var port = parseInt(document.getElementById('edit-port').value) || 0;
-        if (!url) { showToast('请输入访问地址', 'err'); return; }
-        if (!port) { showToast('请输入端口', 'err'); return; }
-        if (!endpoints.length) endpoints = [url];
         try {
           var data = await sendJSON(API_BASE + '/api/nav/create', 'POST', {
             name: name,
             url: url,
-            port: port,
             remark: document.getElementById('edit-remark').value,
             visible: document.getElementById('edit-visible').checked,
             endpoints: endpoints

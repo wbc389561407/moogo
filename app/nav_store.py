@@ -388,8 +388,8 @@ def fetch_icon(nav_item):
     source_type = nav_item.get("source_type", "")
     source_detail = nav_item.get("source_detail", "")
 
-    # 外部导入的书签：访问书签所在的网站取图标
-    if source_type == SOURCE_IMPORTED:
+    # 外部导入的书签和手动创建的卡片：地址是用户填的网址，按网址访问目标站点取图标
+    if source_type in USER_SOURCE_TYPES:
         return fetch_remote_icon(nav_item, icon_path)
 
     port = nav_item.get("port")
@@ -452,12 +452,15 @@ _LINK_REL_ICON_RE = re.compile(r"""\brel\s*=\s*["'][^"']*(?:icon|apple-touch-ico
 _LINK_HREF_RE = re.compile(r"""\bhref\s*=\s*["']([^"']+)["']""", re.I)
 
 
-def _http_get(url, limit=_MAX_ICON_SIZE + 1, timeout=_REMOTE_ICON_TIMEOUT):
+def _http_get(url, limit=_MAX_ICON_SIZE + 1, timeout=_REMOTE_ICON_TIMEOUT, headers=None):
     """GET 一个网址，返回 (状态码, 响应头（键为小写）, 最多 limit 字节的内容)。失败时抛出异常"""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
-    req = urllib.request.Request(url, headers={"User-Agent": "moogo/1.0", "Accept": "*/*"})
+    hdrs = {"User-Agent": "moogo/1.0", "Accept": "*/*"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs)
     resp = urllib.request.urlopen(req, timeout=timeout, context=ctx)
     try:
         return resp.status, {str(k).lower(): v for k, v in resp.headers.items()}, resp.read(limit)
@@ -643,10 +646,11 @@ def scan_and_merge():
             # 外部导入的书签不占用端口：它的端口只是网址里的端口号（多半是 443/80），
             # 不能因此让同一端口上的真实服务不被加入。手动创建的卡片仍占用其端口，
             # 避免扫描再生成一张 ID 相同（port_<端口>）的卡片。
-            # 挂在飞牛主页端口下的飞牛应用（卡片 ID 以 svc_ 开头）同样不占端口。
+            # 与飞牛主页端口相同的飞牛应用（卡片 ID 以 svc_ 开头）同样不占端口。
+            # 手动创建的卡片（ID 以 mu_ 开头，地址多为外网网址）也不占端口。
             existing_ports = {item.get("port") for item in data["items"]
                               if item.get("source_type") != SOURCE_IMPORTED
-                              and not str(item.get("id", "")).startswith("svc_")}
+                              and not str(item.get("id", "")).startswith(("svc_", "mu_"))}
             existing_ids = {item.get("id") for item in data["items"]}
             now = time.strftime("%Y-%m-%dT%H:%M:%S")
             new_count = 0
@@ -881,18 +885,40 @@ def record_click(item_id):
 
 def update_item(item_id, updates):
     """更新卡片信息"""
+    refetch = None
     with _file_lock:
         data = load_nav_data()
         if not data:
             return False
         for item in data["items"]:
             if item["id"] == item_id:
+                # 用户自己创建的卡片：主地址跟随地址列表的第一项
+                if "endpoints" in updates and item.get("source_type") == SOURCE_MANUAL:
+                    eps, err = _split_endpoints(updates["endpoints"])
+                    if err:
+                        return "地址错误：" + err
+                    if eps[0] != item.get("url"):
+                        item["url"] = eps[0]
+                        item["port"] = _url_port(eps[0])
+                        item["protocol"] = "https" if eps[0].startswith("https") else "http"
+                        # 主地址变了：自动图标作废，稍后重新获取
+                        if item.get("icon_source") != "custom":
+                            item["icon"] = None
+                            try:
+                                os.remove(_icon_path(item["id"]))
+                            except OSError:
+                                pass
+                            refetch = dict(item)
                 for key in ("name", "remark", "category", "status", "visible", "custom_order", "endpoints"):
                     if key in updates:
                         item[key] = updates[key]
                 save_nav_data(data)
-                return True
-        return False
+                break
+        else:
+            return False
+    if refetch:
+        threading.Thread(target=fetch_icon, args=(refetch,), daemon=True).start()
+    return True
 
 def set_click_count(item_id, count):
     """直接设置点击次数（管理页面编辑用）"""
@@ -907,35 +933,116 @@ def set_click_count(item_id, count):
                 return True
         return False
 
-def create_item(name, url, port, remark="", visible=True, endpoints=None):
-    """手动创建新卡片"""
+def _split_endpoints(raw):
+    """把地址列表整理成规范形式：去空白、去重、只留 http/https 网址。
+
+    接受字符串（换行分隔）或列表。返回 (地址列表, 错误信息)，出错时列表为空。
+    """
+    if isinstance(raw, str):
+        raw = raw.replace("\r", "\n").split("\n")
+    if not isinstance(raw, (list, tuple)):
+        return [], "地址格式不正确"
+    result = []
+    for one in raw:
+        url = str(one or "").strip()
+        if not url:
+            continue
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            return [], "地址无法识别：" + url[:80]
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return [], "地址需以 http:// 或 https:// 开头：" + url[:80]
+        if port is None:
+            port = 443 if parts.scheme == "https" else 80
+        if url not in result:
+            result.append(url)
+    if not result:
+        return [], "请至少填写一个地址"
+    return result, None
+
+
+def manual_item_id(url):
+    """手动创建的卡片 ID：由主地址哈希生成。
+
+    早期手动卡片的 ID 是 port_<端口>，与本机服务共用端口时会冲突；
+    改用地址哈希后，任意网址（包括外网地址）都能创建卡片。
+    """
+    import hashlib
+    return "mu_" + hashlib.sha1((url or "").strip().encode("utf-8")).hexdigest()[:12]
+
+
+def _url_port(url):
+    """网址里的端口，没写时按协议取默认值 80 / 443"""
+    try:
+        parts = urlsplit(url or "")
+    except ValueError:
+        return 0
+    if parts.scheme not in ("http", "https"):
+        return 0
+    try:
+        return parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return 0
+
+
+def _fetch_page_title(url):
+    """读取网页标题（创建卡片时名称留空，用它自动命名）"""
+    try:
+        _status, _headers, data = _http_get(url, limit=65536)
+        html = data.decode("utf-8", errors="ignore")
+    except Exception:
+        return None
+    m = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+    if not m:
+        return None
+    title = re.sub(r"\s+", " ", m.group(1)).strip()
+    return title[:60] or None
+
+
+def create_item(name, url, port=None, remark="", visible=True, endpoints=None):
+    """手动创建新卡片。
+
+    只需要地址：name / port / endpoints 都可以不传。
+      - 地址列表 = [主地址] + 备用地址（endpoints），第一项作为卡片的主地址（url）
+      - port 由主地址解析（没写端口时 http 为 80、https 为 443）
+      - name 留空时先用主机名，后台再尝试读取网页标题
+    返回 (ok, item_id 或 错误信息)
+    """
+    # 主地址（url）永远是地址列表的第一项；备用地址（endpoints）排在后面。
+    # 兼容前端把主地址同时写进 endpoints[0] 的写法（去重后结果相同）
+    extra = [e for e in (endpoints or []) if str(e or "").strip() != str(url or "").strip()]
+    eps, err = _split_endpoints([url] + list(extra))
+    if err:
+        return False, err
+    url = eps[0]
+    if port is None:
+        port = _url_port(url)
+    item_id = manual_item_id(url)
+
     with _file_lock:
         data = load_nav_data()
         if not data:
             data = _empty_data()
-
-        # 检查端口是否已存在。
-        # 外部导入的书签不占端口（同是 443 端口的书签可以有很多条），不参与此检查。
-        for item in data["items"]:
-            if item.get("source_type") == SOURCE_IMPORTED:
-                continue
-            if item.get("port") == port:
-                return False, "端口已存在"
+        if any(item.get("id") == item_id for item in data["items"]):
+            return False, "该地址已有卡片"
 
         next_seq = data.get("_next_seq", 1)
         now = time.strftime("%Y-%m-%dT%H:%M:%S")
-
-        # endpoints：传入则用，否则用 [url] 兜底
-        if not endpoints:
-            endpoints = [url] if url else []
+        if not (name or "").strip():
+            try:
+                name = urlsplit(url).hostname or url
+            except ValueError:
+                name = url
 
         item = {
-            "id": f"port_{port}",
+            "id": item_id,
             "port": port,
             "protocol": "https" if url.startswith("https") else "http",
             "url": url,
-            "endpoints": endpoints,
-            "name": name,
+            "endpoints": eps,
+            "name": name.strip(),
             "title": None,
             "remark": remark,
             "category": "default",
@@ -956,7 +1063,40 @@ def create_item(name, url, port, remark="", visible=True, endpoints=None):
         data["items"].append(item)
         data["_next_seq"] = next_seq + 1
         save_nav_data(data)
-        return True, item["id"]
+
+    # 在锁外：自动获取图标；名称是自动填的，再尝试用网页标题替换
+    _auto_fill_new_item(item)
+    return True, item_id
+
+
+def _auto_fill_new_item(item):
+    """新创建的卡片：后台取图标，名称是主机名时再尝试换成网页标题"""
+    def work():
+        changed = False
+        if fetch_icon(item):
+            changed = True
+        auto_name = False
+        try:
+            auto_name = item["name"].lower() == (urlsplit(item["url"]).hostname or "").lower()
+        except ValueError:
+            pass
+        if auto_name:
+            title = _fetch_page_title(item["url"])
+            if title:
+                item["name"] = title
+                changed = True
+        if not changed:
+            return
+        with _file_lock:
+            data = load_nav_data()
+            if not data:
+                return
+            for it in data["items"]:
+                if it.get("id") == item["id"]:
+                    it["name"] = item["name"]
+                    it["icon"] = _icon_url(it["id"])
+            save_nav_data(data)
+    threading.Thread(target=work, daemon=True).start()
 
 
 # ============================================================
@@ -1313,6 +1453,88 @@ def get_icon_path(filename):
     if os.path.exists(path):
         return path
     return None
+
+
+# 「自动识别」按钮单次请求的超时（秒）：用户在等结果，比后台取图标宽松
+_DETECT_TIMEOUT = 10
+# 部分网站对没有浏览器标识的请求只返回跳转页，识别时带上浏览器标识
+_DETECT_HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                                 "Chrome/126.0 Safari/537.36",
+                   "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "zh-CN,zh;q=0.9"}
+_JS_REDIRECT_RE = re.compile(r"""location\.(?:replace\(|href\s*=)\s*["'](https?://[^"'<> ]+)["']""", re.I)
+
+
+def detect_url(url):
+    """识别一个地址：访问网页，返回标题、端口和图标。
+
+    管理页「自动识别」按钮使用。只访问用户填写的地址本身，不依赖第三方服务。
+
+    返回 {"ok", "name", "port", "icon", "mime", "error"}
+      icon / mime 为图标内容和类型（base64 / MIME），没取到时为 None
+    """
+    url = (url or "").strip()
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return {"ok": False, "error": "地址无法识别", "name": None, "port": None, "icon": None, "mime": None}
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return {"ok": False, "error": "地址需以 http:// 或 https:// 开头", "name": None, "port": None, "icon": None, "mime": None}
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return {"ok": False, "error": "地址里的端口不正确", "name": None, "port": None, "icon": None, "mime": None}
+
+    origin = f"{parts.scheme}://{parts.netloc}"
+    page = None
+    name = None
+    # 用户正等着结果，比后台取图标的等待时间长一些。
+    # 部分网站（如百度）对没有浏览器标识的请求只返回一个跳转页，带上浏览器标识才能拿到真实页面
+    try:
+        _status, _headers, data = _http_get(url, limit=65536, timeout=_DETECT_TIMEOUT,
+                                            headers=_DETECT_HEADERS)
+        page = data.decode("utf-8", errors="ignore")
+    except Exception as e:
+        return {"ok": False, "error": "无法访问该地址：" + (str(e) or "连接失败")[:80],
+                "name": None, "port": port, "icon": None, "mime": None}
+    # 页面里只有一句脚本跳转（location.replace / location.href=…）时，跟着跳一次再取标题
+    if "<title" not in page.lower():
+        m = _JS_REDIRECT_RE.search(page[:4096])
+        if m:
+            target = m.group(1) or m.group(2)
+            if target and target.startswith(("http://", "https://")) and target.rstrip("/") != url.rstrip("/"):
+                try:
+                    _status, _headers, data = _http_get(target, limit=65536, timeout=_DETECT_TIMEOUT,
+                                                        headers=_DETECT_HEADERS)
+                    page = data.decode("utf-8", errors="ignore")
+                except Exception:
+                    pass
+    m = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
+    if m:
+        name = re.sub(r"\s+", " ", m.group(1)).strip()[:60] or None
+
+    # 图标：网页里声明的图标 → 网站根目录的 /favicon.ico → /favicon.svg
+    icon = mime = None
+    candidates = []
+    for href in _page_icon_links(page)[:4]:
+        try:
+            icon_url = urljoin(url, href)
+        except ValueError:
+            continue
+        if icon_url.startswith(("http://", "https://")):
+            candidates.append(icon_url)
+    candidates += [origin + "/favicon.ico", origin + "/favicon.svg"]
+    for icon_url in candidates:
+        try:
+            status, _headers, data = _http_get(icon_url, timeout=_DETECT_TIMEOUT)
+        except Exception:
+            continue
+        if status != 200:
+            continue
+        kind = sniff_image_mime(data)
+        if kind and 100 < len(data) <= _MAX_ICON_SIZE:
+            icon, mime = data, kind
+            break
+    return {"ok": True, "name": name, "port": port, "icon": icon, "mime": mime, "error": None}
 
 
 def upload_icon(item_id, file_data, filename):

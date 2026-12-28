@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.66"
+APP_VERSION = "1.3.69"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -370,7 +370,10 @@ def _register_nav_api(target, prefix, guard, extended, item_fields=None):
         if not item_id:
             return Response.json({"ok": False, "error": "id required"}, 400)
         updates = {key: body[key] for key in item_fields if key in body}
-        return Response.json({"ok": nav_store.update_item(item_id, updates)})
+        result = nav_store.update_item(item_id, updates)
+        if result is False or isinstance(result, str):
+            return Response.json({"ok": False, "error": result if isinstance(result, str) else "卡片不存在"})
+        return Response.json({"ok": True})
 
     @target.route(base + "/sort", methods=["POST"])
     @guard
@@ -408,6 +411,20 @@ def _register_nav_api(target, prefix, guard, extended, item_fields=None):
 
     if not extended:
         return
+
+    @target.route(base + "/detect", methods=["POST"])
+    @guard
+    def nav_detect(req):
+        """识别地址：返回网页标题、端口和图标（管理页创建 / 编辑卡片时的「自动识别」）"""
+        url = (req.get_json(silent=True) or {}).get("url")
+        if not url:
+            return Response.json({"ok": False, "error": "请先填写主地址"}, 400)
+        result = nav_store.detect_url(url)
+        icon = result.get("icon")
+        if icon:
+            import base64
+            result["icon"] = base64.b64encode(icon).decode("ascii")
+        return Response.json(result)
 
     @target.route(base + "/scan", methods=["POST"])
     @guard
@@ -449,11 +466,15 @@ def _register_nav_api(target, prefix, guard, extended, item_fields=None):
     def nav_create(req):
         """手动创建卡片"""
         body = req.get_json(silent=True) or {}
-        name, url, port = body.get("name"), body.get("url"), body.get("port")
-        if not name or not url or not port:
-            return Response.json({"ok": False, "error": "name, url, port required"}, 400)
+        name, url, endpoints = body.get("name"), body.get("url"), body.get("endpoints")
+        if not url and not endpoints:
+            return Response.json({"ok": False, "error": "请填写主地址"}, 400)
+        try:
+            port = int(body["port"]) if body.get("port") else None
+        except (TypeError, ValueError):
+            port = None
         ok, result = nav_store.create_item(
-            name, url, int(port), body.get("remark", ""), body.get("visible", True), body.get("endpoints"))
+            name or "", url, port, body.get("remark", ""), body.get("visible", True), endpoints)
         return Response.json({"ok": ok, "id": result if ok else None, "error": result if not ok else None})
 
     @target.route(base + "/reorder", methods=["POST"])
