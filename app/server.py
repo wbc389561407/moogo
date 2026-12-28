@@ -5,7 +5,7 @@ MooGo导航（牛达） — server.py
 端口检测 + 自动导航 FPK 应用主服务
 
 两个入口：
-  1. Unix Socket（飞牛统一网关）→ app       管理页面 + 端口检测 + 全部管理 API（需飞牛管理员登录）
+  1. Unix Socket（飞牛统一网关）→ app       管理页面 + 端口检测 + 全部管理 API（仅飞牛管理员）+ 网关侧导航页（所有登录用户）
   2. TCP 端口（局域网直连）      → public_app 导航页 + 只读/排序 API（可选安全入口 + 可选安全密码）
 
 仅依赖 Python 标准库：路由 / 请求 / 响应由同目录的 wsgi_mini.py 提供，不需要 pip 安装任何第三方包。
@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.60"
+APP_VERSION = "1.3.66"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -115,11 +115,21 @@ access_store.init_tour()
 _init_access_settings()
 
 
+def _html_response(html):
+    """返回 HTML 页面。页面升级后会变，禁止浏览器和网关缓存，保证升级后刷新即可看到新页面
+    （图标等静态文件走 _send_file，仍允许缓存一天）"""
+    resp = Response(html, content_type="text/html; charset=utf-8")
+    resp.set_header("Cache-Control", "no-cache, no-store, must-revalidate")
+    resp.set_header("Pragma", "no-cache")
+    resp.set_header("Expires", "0")
+    return resp
+
+
 def _read_html(filename):
     """读取 app 目录下的静态页面"""
     html_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
     with open(html_path, "r", encoding="utf-8") as f:
-        return Response(f.read(), content_type="text/html; charset=utf-8")
+        return _html_response(f.read())
 
 
 def _send_file(path, mimetype):
@@ -546,10 +556,46 @@ def _register_nav_api(target, prefix, guard, extended, item_fields=None):
 
 
 # ============================================================
-# 网关应用（飞牛统一网关 — 需要登录；管理接口要求管理员）
+# 网关应用（飞牛统一网关 — 需要登录；导航页所有登录用户可用，管理接口要求管理员）
 # 注意：管理接口只挂在 /app/moogo 下，公开端口不提供这些路径
 # ============================================================
 app = App("moogo")
+
+
+# 网关侧鉴权（入口可见性在 app/ui/config 中固定：导航页对所有用户可见，管理页仅管理员且不可修改）：
+#   1. 健康检查：公开。管理页自己会调用，诊断脚本也以普通身份直连 Socket 访问。
+#   2. 导航页（/app/moogo/view…）及其用到的静态文件：登录飞牛后即可使用，不做权限控制。
+#      导航页与导航数据对所有登录用户相同，不含密码等敏感信息。
+#   3. 其余（管理页面与全部管理接口）：仅管理员。入口可见性不拦截直接访问，必须在这里校验。
+# 注意：导航页页面本身在 /app/moogo/view 下，但它引用的 logo.png 和 trimapp.js 在 /app/moogo 下，
+# 与管理页的同名文件共用路径，所以这两个路径也要对普通用户开放。
+_GW_PUBLIC_PATHS = {GW + "/api/health"}
+_GW_VIEW_STATIC_PATHS = {GW + "/logo.png", GW + "/trimapp.js"}
+
+
+def _on_view_path(path):
+    """是否为导航页路径：/app/moogo/view 本身或其子路径（/app/moogo/viewx 这类相似前缀不算）"""
+    return path == VIEW_PREFIX or path.startswith(VIEW_PREFIX + "/")
+
+
+def _gateway_forbidden(user, admin_required):
+    """按所需的最低权限返回拒绝响应；允许时返回 None"""
+    if not user["authenticated"]:
+        return Response.json({"ok": False, "error": "unauthorized: gateway login required"}, 403)
+    if admin_required and not user["isAdmin"]:
+        return Response.json({"ok": False, "error": "forbidden: admin required"}, 403)
+    return None
+
+
+@app.before_request
+def require_gateway_admin(req):
+    """网关侧统一鉴权：健康检查公开；导航页及其静态文件要求登录；其余要求管理员"""
+    path = req.path
+    if path in _GW_PUBLIC_PATHS:
+        return None
+    if _on_view_path(path) or path in _GW_VIEW_STATIC_PATHS:
+        return _gateway_forbidden(get_gateway_user(req), admin_required=False)
+    return _gateway_forbidden(get_gateway_user(req), admin_required=True)
 
 
 @app.route(GW + "/api/health")
@@ -739,7 +785,7 @@ def _admin_access_page(kind):
     except Exception:
         return Response("Error loading admin page", 500)
     html = html.replace("{{PAGE_KIND}}", kind)
-    return Response(html, content_type="text/html; charset=utf-8")
+    return _html_response(html)
 
 
 @app.route(GW + "/<page>")
@@ -780,6 +826,7 @@ def gw_trimapp(req):
 # ============================================================
 # 网关侧导航页（/app/moogo/view）— 供手机飞牛 App 在应用内打开
 # 飞牛网关已校验登录，这里不再叠加安全入口 / 安全密码。
+# 所有登录用户均可使用，不做权限控制：由上方 require_gateway_admin 统一校验登录。
 # 仅提供导航页需要的只读 + 排序 / 点击 / 自由排序接口，管理类接口不在此注册。
 # ============================================================
 VIEW_PREFIX = GW + "/view"
@@ -789,8 +836,9 @@ def _require_gateway_login(fn):
     """装饰器：要求经飞牛网关登录（任意登录用户，不要求管理员）"""
     @wraps(fn)
     def wrapper(req, *args, **kwargs):
-        if not get_gateway_user(req)["authenticated"]:
-            return Response.json({"ok": False, "error": "unauthorized: gateway login required"}, 403)
+        denied = _gateway_forbidden(get_gateway_user(req), admin_required=False)
+        if denied is not None:
+            return denied
         return fn(req, *args, **kwargs)
     return wrapper
 
@@ -820,7 +868,6 @@ def gw_view_logo(req):
     return gw_logo(req)
 
 
-# 网关侧导航页接口：登录用户即可（与 moogo.Nav 入口的 allUsers 一致）。
 # 这里的 PUT /item 只允许改 status（点击后去掉「需验证」标记），不能改名称、地址等管理字段。
 _register_nav_api(app, VIEW_PREFIX, guard=_require_gateway_login, extended=False,
                   item_fields=("status",))

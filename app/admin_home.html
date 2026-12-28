@@ -68,6 +68,15 @@ a {color: var(--primary);}
 .btn-sm {padding: 4px 10px; font-size: 12px; box-shadow: none;}
 .btn-danger {color: var(--danger);}
 .btn-danger:hover {background: var(--danger-l); border-color: #fecaca; color: var(--danger);}
+/* 卡片行的图标按钮（编辑 / 删除）：圆形，默认不显边框，悬停时才出现底色 */
+.btn-icon {display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; flex-shrink: 0; border-radius: 50%; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; transition: all 0.15s;}
+.btn-icon svg {width: 17px; height: 17px; pointer-events: none;}
+.btn-icon:hover {background: var(--primary-l); color: var(--primary);}
+.btn-icon:active {transform: scale(0.92);}
+.btn-icon-danger:hover {background: var(--danger-l); color: var(--danger);}
+.btn-icon:focus-visible {outline: 2px solid var(--primary); outline-offset: 2px;}
+/* 操作格里的按钮并排居右；td 本身保持表格单元格（设成 flex 会脱离表格布局）。手机端 .row-act 改为纵向排列 */
+.row-act {display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; vertical-align: middle;}
 /* 进行中的按钮：图标旋转，宽度保持不变 */
 .btn.is-busy {min-width: 0;}
 .btn.is-busy svg {animation: btn-spin 0.9s linear infinite;}
@@ -152,6 +161,9 @@ a {color: var(--primary);}
 .tr-hidden td {color: var(--muted);}
 .tr-hidden .row-icon-fallback {background: var(--border-light); color: var(--muted);}
 .row-folder {font-size: 11px; color: var(--muted); margin-top: 1px;}
+/* 来源与状态徽标同在一格：并排显示，间距 6px；窄屏下也不拆成两行，由表格容器横向滚动
+   注意：不能把 td 本身设成 flex / inline-flex，那样 td 会脱离表格布局、不再与行对齐；排版放在单元格内部的包裹层上 */
+.row-tags {display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 6px; white-space: nowrap; vertical-align: middle;}
 /* 书签导入预览 */
 .imp-summary {font-size: 13px; line-height: 1.8; margin-bottom: 12px;}
 .imp-summary b {font-variant-numeric: tabular-nums;}
@@ -303,6 +315,8 @@ a {color: var(--primary);}
 @media (max-width: 960px) {
   .hero-version {padding: 6px;}
   .form-grid {grid-template-columns: 1fr;}
+  /* 平板竖屏（641~960px）下卡片表比屏幕宽：允许在表格内横向滑动，保证右侧「操作」按钮能滑到可见处 */
+  #nav-visible-wrap, #nav-hidden-wrap {overflow-x: auto; -webkit-overflow-scrolling: touch;}
 }
 /* ===== 响应式：手机 ===== */
 @media (max-width: 640px) {
@@ -336,27 +350,34 @@ a {color: var(--primary);}
   .port-table tbody tr:hover {background: transparent;}
   .empty-cell {border-bottom: none !important; padding: 28px 16px !important;}
   .port-table input[type=checkbox]:not(.switch) {width: 20px; height: 20px;}
-  /* 卡片表（9 列）：第一行 选择框 | 图标 | 名称 | 显示开关；第二行 端口；第三行 来源 + 状态；第四行 操作按钮
-         图标列在手机上加宽（56px），图标纵向居中，与名称 / 端口 / 徽标三行对齐 */
-  #nav-visible-wrap tr, #nav-hidden-wrap tr {grid-template-columns: 20px 56px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center;}
-  #nav-visible-wrap td:nth-child(1), #nav-hidden-wrap td:nth-child(1) {grid-area: 1 / 1 / 5 / 2; align-self: start; padding-top: 4px;}
-  #nav-visible-wrap td:nth-child(2), #nav-hidden-wrap td:nth-child(2) {grid-area: 1 / 2 / 4 / 3; align-self: center;}
-  #nav-visible-wrap .row-icon, #nav-hidden-wrap .row-icon, #nav-visible-wrap .row-icon-fallback, #nav-hidden-wrap .row-icon-fallback {width: 56px; height: 56px; border-radius: 14px;}
-  #nav-visible-wrap .row-icon-fallback, #nav-hidden-wrap .row-icon-fallback {font-size: 22px;}
+  /* 卡片表（8 列）手机端布局：每行一张卡片，分左中右三块
+         左：选择框 | 大图标（72px，顶部对齐）；中：名称 + 显示开关 / 端口或域名 / 来源与状态标签；右：编辑、删除两个圆形图标按钮（纵向居中）
+         显示开关固定在名称行右端，名称可换行，不会被开关挤成一行后截断 */
+  #nav-visible-wrap tr, #nav-hidden-wrap tr {grid-template-columns: 20px 72px minmax(0, 1fr) max-content max-content; grid-template-areas: "pick icon name on act" "pick icon port port act" "pick icon tags tags act"; gap: 4px 12px; align-items: center;}
+  #nav-visible-wrap td:nth-child(1), #nav-hidden-wrap td:nth-child(1) {grid-area: pick; align-self: start; padding-top: 8px;}
+  #nav-visible-wrap td:nth-child(2), #nav-hidden-wrap td:nth-child(2) {grid-area: icon; align-self: start;}
+  #nav-visible-wrap .row-icon, #nav-hidden-wrap .row-icon, #nav-visible-wrap .row-icon-fallback, #nav-hidden-wrap .row-icon-fallback {width: 72px; height: 72px; border-radius: 18px;}
+  #nav-visible-wrap .row-icon-fallback, #nav-hidden-wrap .row-icon-fallback {font-size: 28px;}
   #nav-visible-wrap tr.tr-hidden .row-icon, #nav-hidden-wrap tr.tr-hidden .row-icon {opacity: 0.55;}
-  #nav-visible-wrap td:nth-child(3), #nav-hidden-wrap td:nth-child(3), #nav-visible-wrap td:nth-child(4), #nav-hidden-wrap td:nth-child(4) {max-width: none !important; overflow: visible !important; white-space: normal; word-break: break-word;}
-  #nav-visible-wrap td:nth-child(3), #nav-hidden-wrap td:nth-child(3) {grid-area: 2 / 3 / 3 / 5; color: var(--muted); font-size: 12px;}
-  #nav-visible-wrap td:nth-child(4), #nav-hidden-wrap td:nth-child(4) {grid-area: 1 / 3 / 2 / 4;}
-  #nav-visible-wrap td:nth-child(5), #nav-hidden-wrap td:nth-child(5) {grid-area: 1 / 4 / 2 / 5;}
+  #nav-visible-wrap td:nth-child(3), #nav-hidden-wrap td:nth-child(3), #nav-visible-wrap td:nth-child(4), #nav-hidden-wrap td:nth-child(4) {max-width: none !important; overflow: visible !important; white-space: normal; word-break: break-word; overflow-wrap: anywhere;}
+  #nav-visible-wrap td:nth-child(3), #nav-hidden-wrap td:nth-child(3) {grid-area: port; color: var(--muted); font-size: 12px;}
+  #nav-visible-wrap td:nth-child(4), #nav-hidden-wrap td:nth-child(4) {grid-area: name; min-width: 0;}
+  #nav-visible-wrap td:nth-child(5), #nav-hidden-wrap td:nth-child(5) {grid-area: on; align-self: start; justify-self: end;}
   #nav-visible-wrap td:nth-child(6), #nav-hidden-wrap td:nth-child(6) {display: none;}
-  #nav-visible-wrap td:nth-child(7), #nav-hidden-wrap td:nth-child(7) {grid-area: 3 / 3 / 4 / 4;}
-  #nav-visible-wrap td:nth-child(8), #nav-hidden-wrap td:nth-child(8) {grid-area: 3 / 4 / 4 / 5; justify-self: start;}
-  #nav-visible-wrap td:nth-child(9), #nav-hidden-wrap td:nth-child(9) {grid-area: 4 / 3 / 5 / 5; display: flex; gap: 8px; margin-top: 6px;}
-  #nav-visible-wrap td:nth-child(9) .btn, #nav-hidden-wrap td:nth-child(9) .btn {flex: 1; justify-content: center; padding: 8px 10px; font-size: 13px;}
+  #nav-visible-wrap td:nth-child(7), #nav-hidden-wrap td:nth-child(7) {grid-area: tags; justify-self: start;}
+  /* 编辑 / 删除：卡片右侧上下两个圆形图标按钮，点击区域 44px，与中间内容纵向居中
+         手机没有悬停，默认就带浅色底和边框，一眼能看出是按钮 */
+  #nav-visible-wrap td:nth-child(8), #nav-hidden-wrap td:nth-child(8) {grid-area: act; align-self: center; justify-self: end;}
+  #nav-visible-wrap .row-act, #nav-hidden-wrap .row-act {flex-direction: column; gap: 8px;}
+  #nav-visible-wrap .btn-icon, #nav-hidden-wrap .btn-icon {width: 44px; height: 44px; background: var(--card-bg); border-color: var(--border); box-shadow: 0 1px 2px rgba(15,23,42,0.04);}
+  #nav-visible-wrap .btn-icon-danger, #nav-hidden-wrap .btn-icon-danger {color: var(--danger);}
+  #nav-visible-wrap .btn-icon svg, #nav-hidden-wrap .btn-icon svg {width: 20px; height: 20px;}
+  /* 名称里的备注与书签文件夹：小字换行显示在名称下方 */
+  #nav-visible-wrap td:nth-child(4) small, #nav-hidden-wrap td:nth-child(4) small {white-space: normal;}
   /* 骨架屏行：手机上列数不同，只显示前几个占位 */
   .sk-row td {display: none;}
   .sk-row td:nth-child(1), .sk-row td:nth-child(2), .sk-row td:nth-child(4) {display: block; grid-area: auto; padding: 0 !important;}
-  .sk-row {grid-template-columns: 20px 56px 1fr;}
+  .sk-row {grid-template-columns: 20px 72px 1fr;}
   /* 端口表（8 列）：第一行 协议 | 端口 | 进程 | Web；第二行 来源 | 可达性 */
   #port-table tr {grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "proto port proc web" "src src reach reach"; gap: 6px 10px;}
   #port-table td:nth-child(1) {grid-area: proto;}
@@ -688,7 +709,7 @@ body {padding-bottom: 40px;}
     </div>
     <div class="table-wrap" id="nav-visible-wrap" style="margin-bottom:24px">
       <table class="port-table">
-        <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-visible-tbody')" id="select-all-visible" aria-label="全选已显示"></th><th>图标</th><th>端口 / 域名</th><th>名称</th><th>显示</th><th>点击</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
+        <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-visible-tbody')" id="select-all-visible" aria-label="全选已显示"></th><th>图标</th><th>端口 / 域名</th><th>名称</th><th>显示</th><th>点击</th><th>来源 / 状态</th><th>操作</th></tr></thead>
         <tbody id="nav-visible-tbody"></tbody>
       </table>
     </div>
@@ -701,7 +722,7 @@ body {padding-bottom: 40px;}
     </div>
     <div class="table-wrap" id="nav-hidden-wrap">
       <table class="port-table">
-        <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-hidden-tbody')" id="select-all-hidden" aria-label="全选未显示"></th><th>图标</th><th>端口 / 域名</th><th>名称</th><th>显示</th><th>点击</th><th>来源</th><th>状态</th><th>操作</th></tr></thead>
+        <thead><tr><th style="width:36px"><input type="checkbox" onchange="selectAll(this.checked, 'nav-hidden-tbody')" id="select-all-hidden" aria-label="全选未显示"></th><th>图标</th><th>端口 / 域名</th><th>名称</th><th>显示</th><th>点击</th><th>来源 / 状态</th><th>操作</th></tr></thead>
         <tbody id="nav-hidden-tbody"></tbody>
       </table>
     </div>
@@ -942,12 +963,12 @@ body {padding-bottom: 40px;}
       }
       return html;
     }
-    var NAV_SK_WIDTHS = [null, '22px', '64px', '140px', '38px', '28px', '52px', '40px', '72px'];
+    var NAV_SK_WIDTHS = [null, '22px', '64px', '140px', '38px', '28px', '96px', '72px'];
 
     function renderSkeletons() {
       // 只画本页有的区域
       var g = function(id) { return document.getElementById(id); };
-      var navSk = skeletonRows(9, NAV_SK_WIDTHS);
+      var navSk = skeletonRows(8, NAV_SK_WIDTHS);
       if (g('nav-visible-tbody')) g('nav-visible-tbody').innerHTML = navSk;
       if (g('nav-hidden-tbody')) g('nav-hidden-tbody').innerHTML = navSk;
       if (g('nav-info')) g('nav-info').textContent = '正在加载...';
@@ -1121,7 +1142,7 @@ body {padding-bottom: 40px;}
         document.getElementById('nav-info').innerHTML = '共 ' + items.length + ' 个卡片 · 已显示 ' + visibleCount + ' · 未显示 ' + (items.length - visibleCount);
       } catch(e) {
         loadState.nav = 'error';
-        document.getElementById('nav-visible-tbody').innerHTML = errorCell(9, '卡片加载失败：' + (e.message || e), 'loadNav');
+        document.getElementById('nav-visible-tbody').innerHTML = errorCell(8, '卡片加载失败：' + (e.message || e), 'loadNav');
         document.getElementById('nav-hidden-tbody').innerHTML = '';
         document.getElementById('nav-info').textContent = '加载失败';
       }
@@ -1301,7 +1322,7 @@ body {padding-bottom: 40px;}
     function renderNavGroup(items, tbodyId, emptyText) {
       var statusLabels = {normal:'正常',new:'新增',offline:'离线'};
       var tbody = document.getElementById(tbodyId);
-      if (!items.length) { tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">' + emptyText + '</td></tr>'; return; }
+      if (!items.length) { tbody.innerHTML = '<tr><td colspan="8" class="empty-cell">' + emptyText + '</td></tr>'; return; }
       tbody.innerHTML = items.map(function(item) {
         var visible = item.visible !== false;
         // 扫描得到的卡片显示端口，外部导入的书签显示网站域名
@@ -1318,10 +1339,13 @@ body {padding-bottom: 40px;}
           '<td style="max-width:280px;overflow:hidden;text-overflow:ellipsis"><strong>' + esc(item.name || '') + '</strong>' + sub + '</td>' +
           '<td><input type="checkbox" class="switch" data-id="' + esc(item.id) + '" ' + (visible?'checked':'') + ' onchange="toggleVisible(this.dataset.id, this.checked, this)" title="显示/隐藏"></td>' +
           '<td style="font-variant-numeric:tabular-nums;color:var(--muted)">' + (item.click_count || 0) + '</td>' +
-          '<td><span class="badge badge-' + esc(item.source_type||'unknown') + '">' + (NAV_TYPE_LABELS[item.source_type]||'-') + '</span></td>' +
-          '<td><span class="badge badge-' + (item.status||'normal') + '">' + (statusLabels[item.status]||item.status) + '</span></td>' +
-          // id / 名称走 data-* 属性，由事件委托读取，避免名称里的引号破坏行内脚本
-          '<td><button class="btn btn-sm" data-act="edit" data-id="' + esc(item.id) + '">编辑</button> <button class="btn btn-sm btn-danger" data-act="del" data-id="' + esc(item.id) + '" data-name="' + esc(item.name||'') + '">删除</button></td>' +
+          // 来源与状态放在同一格：手机上两个徽标挨在一起，不会一个靠左一个跑到最右边
+          // td 保持表格单元格；并排排版交给内部的 .row-tags（把 td 设成 flex 会让它脱离表格布局）
+          '<td><span class="row-tags"><span class="badge badge-' + esc(item.source_type||'unknown') + '">' + (NAV_TYPE_LABELS[item.source_type]||'-') + '</span>' +
+          '<span class="badge badge-' + (item.status||'normal') + '">' + (statusLabels[item.status]||item.status) + '</span></span></td>' +
+          // 编辑 / 删除为图标按钮：id / 名称走 data-* 属性，由事件委托读取，避免名称里的引号破坏行内脚本
+          '<td class="row-act-td"><span class="row-act"><button type="button" class="btn-icon" data-act="edit" data-id="' + esc(item.id) + '" title="编辑" aria-label="编辑"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' +
+          '<button type="button" class="btn-icon btn-icon-danger" data-act="del" data-id="' + esc(item.id) + '" data-name="' + esc(item.name||'') + '" title="删除" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button></span></td>' +
         '</tr>';
       }).join('');
     }

@@ -38,7 +38,7 @@
 
 ## 功能
 
-当前版本 v1.3.60。
+当前版本 v1.3.66。
 
 ### 功能总览
 
@@ -112,7 +112,7 @@
 
 ### 管理页面（飞牛网关）
 
-- 嵌入飞牛桌面，需登录飞牛系统访问
+- 嵌入飞牛桌面：「MooGo导航」图标所有用户可见，普通用户登录飞牛后也能打开导航页；「MooGo管理」图标仅管理员可见，且不能在应用设置中修改。管理页和修改类接口仅管理员可用
 - **卡片管理**（主功能）：
   - 扫描新服务
   - 批量选择 / 批量显示 / 批量隐藏 / 批量删除
@@ -156,6 +156,12 @@
 安全入口与安全密码相互独立，也可以同时开启：此时需先访问安全入口，再输入安全密码。
 
 桌面「MooGo导航」图标会自动带上安全入口：已设置安全入口时打开 `http://IP:端口/<安全入口>`，未设置时打开导航首页。在管理页修改或关闭安全入口后，图标会自动跟随，无需其他设置。
+
+**可见范围**：飞牛桌面上的「MooGo导航」图标对所有用户可见，普通用户登录飞牛后也能看到并打开导航页（电脑浏览器和手机飞牛 App 内都可以），导航页不做权限控制。
+
+「MooGo管理」图标只有管理员可见，并且这个设置是固定的：应用中心 → 应用设置里不会提供修改「MooGo管理」可见范围的选项，普通用户直接输入管理页地址也会被拒绝。
+
+导航页的独立端口地址（`http://飞牛IP:端口`，可在管理页复制）与登录无关，它由安全密码和安全入口保护，可以直接发给家人使用。
 
 ### 从旧版本升级
 
@@ -236,16 +242,16 @@ moogo/
 
 ### 方式一：飞牛应用中心
 
-1. 将 `moogo-1.3.60.fpk` 文件传到飞牛 NAS
+1. 将 `moogo-1.3.66.fpk` 文件传到飞牛 NAS
 2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
 3. 选择 FPK 文件，按向导设置安全密码（必填），并配置端口和安全入口
 
 ### 方式二：SSH 命令行
 
 ```bash
-scp moogo-1.3.60.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.66.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.60.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.66.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -253,8 +259,8 @@ sudo appcenter-cli start moogo
 
 | 访问方式 | 地址 | 需要登录 | 说明 |
 |----------|------|----------|------|
-| 飞牛桌面 | 点击「MooGo导航」图标 | 安全密码（开启时） | 导航页，在浏览器新标签页中打开，自动带上安全入口 |
-| 飞牛桌面 | 点击「MooGo管理」图标 | 是 | 管理页面（端口检测 + 卡片管理） |
+| 飞牛桌面 | 点击「MooGo导航」图标（所有用户可见） | 安全密码（开启时） | 导航页，在浏览器新标签页中打开，自动带上安全入口 |
+| 飞牛桌面 | 点击「MooGo管理」图标（仅管理员可见，不可修改） | 是（管理员） | 管理页面（端口检测 + 卡片管理），普通用户无法使用 |
 | 局域网导航页 | `http://<飞牛IP>:9800/` | 安全密码（开启时） | 公开导航页（无安全入口时），需先输入安全密码 |
 | 局域网导航页 | `http://<飞牛IP>:9800/<安全入口>` | 安全密码（开启时） | 公开导航页（有安全入口时） |
 
@@ -326,10 +332,10 @@ fnpack build --nosign
 
 ```bash
 # Linux / macOS
-mv moogo.fpk moogo-1.3.60.fpk
+mv moogo.fpk moogo-1.3.66.fpk
 
 # Windows PowerShell
-Rename-Item moogo.fpk moogo-1.3.60.fpk
+Rename-Item moogo.fpk moogo-1.3.66.fpk
 ```
 
 > 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
@@ -345,19 +351,19 @@ Rename-Item moogo.fpk moogo-1.3.60.fpk
 
 ```bash
 # 打 tag 触发自动打包（确保 manifest 中 version 与 tag 一致）
-git tag v1.3.60
-git push origin v1.3.60
+git tag v1.3.66
+git push origin v1.3.66
 ```
 
 ### 安装到飞牛设备
 
 ```bash
 # 传到飞牛设备
-scp moogo-1.3.60.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.66.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
 
 # 安装并启动
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.60.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.66.fpk
 sudo appcenter-cli start moogo
 ```
 

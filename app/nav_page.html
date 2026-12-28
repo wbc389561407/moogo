@@ -311,27 +311,22 @@
       box-shadow: 0 2px 8px rgba(0,0,0,0.3);
     }
     .nav-icon img { width: 100%; height: 100%; border-radius: 14px; object-fit: cover; }
-    /* 文字区 */
+    /* 文字区：名称、备注、点击次数（后两项可有可无，没有的不占位置） */
     .nav-body { flex: 1; min-width: 0; }
     .nav-name {
       font-size: 15px; font-weight: 600;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .nav-title {
+    .nav-remark {
       font-size: 12px; color: var(--muted);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       margin-top: 2px;
     }
-    .nav-remark { font-size: 12px; color: var(--accent); margin-top: 1px; }
-    .nav-meta {
+    .nav-clicks {
       font-size: 11px; color: var(--muted);
-      margin-top: 4px; display: flex; gap: 10px;
+      margin-top: 4px; white-space: nowrap;
       font-variant-numeric: tabular-nums;
-      min-width: 0; overflow: hidden;
     }
-    .nav-meta span { white-space: nowrap; }
-    /* 外部导入的书签显示网站域名，域名可能较长，超出部分省略 */
-    .nav-meta .nav-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .tag-new {
       position: absolute; top: 10px; right: 10px;
       background: var(--red); color: #fff;
@@ -355,7 +350,6 @@
     html[data-layout="tile"] .nav-icon { width: 60px; height: 60px; border-radius: 18px; font-size: 26px; }
     html[data-layout="tile"] .nav-icon img { border-radius: 18px; }
     html[data-layout="tile"] .nav-body { width: 100%; }
-    html[data-layout="tile"] .nav-meta { justify-content: center; }
     /* ===== 布局：紧凑列表 ===== */
     html[data-layout="compact"] .main { max-width: 860px; }
     html[data-layout="compact"] .hero { padding: 8px 0 24px; }
@@ -363,11 +357,11 @@
     html[data-layout="compact"] .nav-card { padding: 10px 14px; border-radius: 10px; gap: 12px; }
     html[data-layout="compact"] .nav-icon { width: 38px; height: 38px; border-radius: 10px; font-size: 16px; }
     html[data-layout="compact"] .nav-icon img { border-radius: 10px; }
-    html[data-layout="compact"] .nav-title { display: none; }
+    /* 紧凑布局：名称、备注、点击次数并排在一行，名称优先占宽 */
     html[data-layout="compact"] .nav-body { display: flex; align-items: center; gap: 12px; }
     html[data-layout="compact"] .nav-name { flex: 1; }
-    html[data-layout="compact"] .nav-remark { margin: 0; font-size: 12px; flex-shrink: 0; }
-    html[data-layout="compact"] .nav-meta { margin: 0; flex-shrink: 0; }
+    html[data-layout="compact"] .nav-remark { margin: 0; flex-shrink: 0; max-width: 45%; }
+    html[data-layout="compact"] .nav-clicks { margin: 0; flex-shrink: 0; }
     html[data-layout="compact"] .tag-new,
     html[data-layout="compact"] .tag-verify { position: static; order: 3; flex-shrink: 0; }
     /* 探测中 loading 遮罩 */
@@ -474,7 +468,6 @@
       .nav-card { padding: 14px; border-radius: 12px; }
       html[data-layout="tile"] .nav-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
       html[data-layout="tile"] .nav-card { padding: 18px 8px 14px; }
-      html[data-layout="compact"] .nav-meta { display: none; }
       .empty { padding: 60px 16px; }
     }
     /* 触屏设备：去掉悬停残留效果，改用按下的反馈 */
@@ -792,23 +785,16 @@
         if (httpStatus >= 400 && httpStatus < 500 && item.verify_dismissed !== true) {
           statusBadge = '<div class="tag-verify">需验证 ' + httpStatus + '</div>';
         }
-        // 地址显示：扫描得到的服务显示端口（多端口合并时显示所有端口）；
-        // 外部导入的书签显示网站域名
-        var imported = item.source_type === 'imported';
-        var targetHtml = imported
-          ? '<span class="nav-host">' + esc(item.host || item.url || '') + '</span>'
-          : '<span>' + (item.ports && item.ports.length > 1
-              ? item.ports.map(function(p) { return ':' + p; }).join(' / ')
-              : ':' + item.port) + '</span>';
+        // 卡片内容只有四项：图标、名称、点击次数、备注。
+        // 点击次数为 0 和没有备注时不显示，也不占位置。
         var inner =
           (item.status === 'new' ? '<div class="tag-new">NEW</div>' : '') +
           statusBadge +
           iconHtml +
           '<div class="nav-body">' +
             '<div class="nav-name">' + esc(item.name) + '</div>' +
-            (item.title ? '<div class="nav-title">' + esc(item.title) + '</div>' : '') +
             (item.remark ? '<div class="nav-remark">' + esc(item.remark) + '</div>' : '') +
-            '<div class="nav-meta">' + targetHtml + (item.click_count ? '<span style="flex-shrink:0">' + item.click_count + ' 次访问</span>' : '') + '</div>' +
+            (item.click_count ? '<div class="nav-clicks">' + item.click_count + ' 次访问</div>' : '') +
           '</div>' + (isDraggable ? GRIP_HTML : '');
         // 拖拽模式下用 <a>（href 作无 JS 兜底），点击同样走 smartNavigate 探测最快地址
         if (isDraggable) {
