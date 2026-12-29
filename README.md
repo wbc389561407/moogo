@@ -242,16 +242,16 @@ moogo/
 
 ### 方式一：飞牛应用中心
 
-1. 将 `moogo-1.3.69.fpk` 文件传到飞牛 NAS
+1. 将 `moogo-1.3.71.fpk` 文件传到飞牛 NAS
 2. 打开飞牛桌面 → 应用中心 → 右上角「手动安装」
 3. 选择 FPK 文件，按向导设置安全密码（必填），并配置端口和安全入口
 
 ### 方式二：SSH 命令行
 
 ```bash
-scp moogo-1.3.69.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.71.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.69.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.71.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -332,10 +332,10 @@ fnpack build --nosign
 
 ```bash
 # Linux / macOS
-mv moogo.fpk moogo-1.3.69.fpk
+mv moogo.fpk moogo-1.3.71.fpk
 
 # Windows PowerShell
-Rename-Item moogo.fpk moogo-1.3.69.fpk
+Rename-Item moogo.fpk moogo-1.3.71.fpk
 ```
 
 > 正式发布需签名打包，参考飞牛[应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing/)。
@@ -359,11 +359,11 @@ git push origin v1.3.66
 
 ```bash
 # 传到飞牛设备
-scp moogo-1.3.69.fpk fnos@<飞牛IP>:/tmp/
+scp moogo-1.3.71.fpk fnos@<飞牛IP>:/tmp/
 ssh fnos@<飞牛IP>
 
 # 安装并启动
-sudo appcenter-cli install-fpk /tmp/moogo-1.3.69.fpk
+sudo appcenter-cli install-fpk /tmp/moogo-1.3.71.fpk
 sudo appcenter-cli start moogo
 ```
 
@@ -385,7 +385,7 @@ sudo appcenter-cli start moogo
 
 ## 系统要求
 
-- 飞牛 fnOS ≥ 1.1.3100
+- 飞牛 fnOS ≥ 1.2.1200
 - 架构：all（纯 Python，不分 x86/arm）
 
 ## 待开发的功能

@@ -168,6 +168,29 @@ start_app() {
   # 清理残留 Socket
   rm -f "$SOCKET_PATH"
 
+  # ----------------------------------------------------------
+  # 3a. 启动前检查端口占用（平台 checkport 之外的双保险）
+  # ----------------------------------------------------------
+  # 端口被占用时不改绑其他端口，直接启动失败并提示用户
+  if ! "$PYTHON_BIN" - "$NASNAV_PORT" <<'PYEOF'
+import socket, sys
+port = int(sys.argv[1])
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+try:
+    s.bind(("0.0.0.0", port))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PYEOF
+  then
+    log_msg "ERROR: port $NASNAV_PORT is already in use"
+    [ -n "$TRIM_TEMP_LOGFILE" ] && echo "启动失败：端口 $NASNAV_PORT 已被其他应用占用，请在应用设置中更换导航页端口后重试。" > "$TRIM_TEMP_LOGFILE"
+    rm -f "$PID_FILE"
+    stop_scanner
+    return 1
+  fi
+
   # 以普通用户启动页面服务
   # 关键：用 setsid + exec 确保 su 不留在进程链中，
   # $! 拿到的就是最终的 python 进程 PID（status 检查依赖此 PID）
@@ -201,6 +224,11 @@ start_app() {
       else
         log_msg "ERROR: PID $pid exited and no python server.py process found"
         [ -n "$TRIM_TEMP_LOGFILE" ] && echo "Web server process exited unexpectedly" > "$TRIM_TEMP_LOGFILE"
+        # 页面服务自己记录了明确原因（如端口被占用）时，优先把原因展示给用户
+        fatal_line="$(grep -a 'FATAL:' "$LOG_FILE" 2>/dev/null | tail -1 | sed 's/^.*FATAL: *//')"
+        if [ -n "$fatal_line" ]; then
+          [ -n "$TRIM_TEMP_LOGFILE" ] && echo "MooGo导航 启动失败：$fatal_line" > "$TRIM_TEMP_LOGFILE"
+        fi
         rm -f "$PID_FILE"
         stop_scanner
         return 1

@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.69"
+APP_VERSION = "1.3.71"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -1169,19 +1169,21 @@ def main():
     class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         daemon_threads = True
 
-    # 检查端口是否被占用，占用则递增
+    # 端口固定为向导 / 启动参数指定的端口：被占用时直接启动失败，绝不改绑其他端口
+    # （改绑会让应用中心显示的地址打开别的应用）
     port = DIRECT_PORT
-    for try_port in range(port, port + 20):
+    try:
+        tcp_server = wsgi_make_server("0.0.0.0", port, public_app, server_class=ThreadingWSGIServer)
+    except OSError as exc:
+        # 端口被占用：撤掉已建好的 Unix Socket 再退出，避免 cmd/main 把残留 Socket 误判为启动成功
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as test_sock:
-                test_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                test_sock.bind(("0.0.0.0", try_port))
-                port = try_port
-                break
+            os.unlink(SOCKET_PATH)
         except OSError:
-            continue
+            pass
+        print(f"FATAL: 导航页端口 {port} 无法监听（{exc}），请确认未被其他应用占用后重试", file=sys.stderr)
+        sys.stderr.flush()
+        raise SystemExit(1)
 
-    tcp_server = wsgi_make_server("0.0.0.0", port, public_app, server_class=ThreadingWSGIServer)
     print(f"  Direct HTTP:    http://0.0.0.0:{port} (局域网导航页，无需登录)")
     sys.stdout.flush()
 
