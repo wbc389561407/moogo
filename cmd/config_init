@@ -1,4 +1,15 @@
 #!/bin/bash
-# config_init — 配置变更前执行
+# config_init — 用户在应用设置中保存配置前执行
+#
+# 记录服务当前实际在用的端口，供 config_callback 判断端口是否变化。
+# 端口没变时不重启服务，避免不必要的闪断。
+
+PORT_STATE="${TRIM_PKGVAR}/.configured_port"
+
+if [ -f "$PORT_STATE" ]; then
+    cp -f "$PORT_STATE" "${PORT_STATE}.prev" 2>/dev/null || true
+else
+    rm -f "${PORT_STATE}.prev"
+fi
 
 exit 0

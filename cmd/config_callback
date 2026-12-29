@@ -1,5 +1,43 @@
 #!/bin/bash
-# config_callback — 配置变更后执行
-# 可用于重启服务等
+# config_callback — 用户在应用设置中保存配置后执行
+#
+# 飞牛会把 wizard/config 提交的值作为环境变量传入（这里用到 wizard_port）。
+# 端口发生变化时重启服务让新端口生效；新端口被占用时启动会失败并提示用户。
+
+PORT_STATE="${TRIM_PKGVAR}/.configured_port"
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+
+log_msg() {
+    mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - [config] $1" >> "$LOG_FILE"
+}
+
+NEW_PORT="${wizard_port:-}"
+[ -z "$NEW_PORT" ] && exit 0
+
+OLD_PORT=""
+[ -f "${PORT_STATE}.prev" ] && OLD_PORT="$(head -n 1 "${PORT_STATE}.prev" 2>/dev/null | tr -d '[:space:]')"
+
+log_msg "port change: '${OLD_PORT}' -> '${NEW_PORT}'"
+
+# 记录新端口，供下次比较
+mkdir -p "$(dirname "$PORT_STATE")" 2>/dev/null
+echo "$NEW_PORT" > "$PORT_STATE"
+rm -f "${PORT_STATE}.prev"
+
+if [ "$OLD_PORT" = "$NEW_PORT" ]; then
+    log_msg "port unchanged, skip restart"
+    exit 0
+fi
+
+# 端口变了：重启服务（main start 内部会检查端口占用，失败时写 TRIM_TEMP_LOGFILE）
+MAIN="${TRIM_APPDEST}/cmd/main"
+if [ -x "$MAIN" ]; then
+    log_msg "restarting with new port ${NEW_PORT}"
+    "$MAIN" stop >/dev/null 2>&1
+    sleep 1
+    "$MAIN" start
+    exit $?
+fi
 
 exit 0

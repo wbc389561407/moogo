@@ -172,6 +172,9 @@ start_app() {
   # 3a. 启动前检查端口占用（平台 checkport 之外的双保险）
   # ----------------------------------------------------------
   # 端口被占用时不改绑其他端口，直接启动失败并提示用户
+  # 记录本次使用的端口，供应用设置（config_init / config_callback）判断端口是否变化
+  mkdir -p "${TRIM_PKGVAR}" 2>/dev/null || true
+  echo "$NASNAV_PORT" > "${TRIM_PKGVAR}/.configured_port" 2>/dev/null || true
   if ! "$PYTHON_BIN" - "$NASNAV_PORT" <<'PYEOF'
 import socket, sys
 port = int(sys.argv[1])
