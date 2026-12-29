@@ -33,7 +33,7 @@ from wsgi_mini import App, Response
 # 应用信息 / 环境变量（由 cmd/main 注入）
 # ============================================================
 APP_NAME = "moogo"
-APP_VERSION = "1.3.72"
+APP_VERSION = "1.3.75"
 
 GATEWAY_PREFIX = os.environ.get("GATEWAY_PREFIX", "/app/moogo")
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/tmp/app.sock")
@@ -1180,7 +1180,7 @@ def main():
             os.unlink(SOCKET_PATH)
         except OSError:
             pass
-        print(f"FATAL: 导航页端口 {port} 无法监听（{exc}），请确认未被其他应用占用后重试", file=sys.stderr)
+        print(f"FATAL: 导航页端口 {port} 无法监听（{exc}）。请打开 应用中心 → 已安装 → MooGo导航 → 应用设置 → 运行设置，换一个未被占用的端口后重新启动。", file=sys.stderr)
         sys.stderr.flush()
         raise SystemExit(1)
 

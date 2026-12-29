@@ -188,7 +188,7 @@ finally:
 PYEOF
   then
     log_msg "ERROR: port $NASNAV_PORT is already in use"
-    [ -n "$TRIM_TEMP_LOGFILE" ] && echo "启动失败：端口 $NASNAV_PORT 已被其他应用占用，请在应用设置中更换导航页端口后重试。" > "$TRIM_TEMP_LOGFILE"
+    [ -n "$TRIM_TEMP_LOGFILE" ] && echo "启动失败：导航页端口 $NASNAV_PORT 已被其他应用占用。请打开 应用中心 → 已安装 → MooGo导航 → 应用设置 → 运行设置，点击「编辑」换一个未被占用的端口，然后保存并重启。" > "$TRIM_TEMP_LOGFILE"
     rm -f "$PID_FILE"
     stop_scanner
     return 1

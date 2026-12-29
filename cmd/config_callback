@@ -2,14 +2,27 @@
 # config_callback — 用户在应用设置中保存配置后执行
 #
 # 飞牛会把 wizard/config 提交的值作为环境变量传入（这里用到 wizard_port）。
-# 端口发生变化时重启服务让新端口生效；新端口被占用时启动会失败并提示用户。
+# 端口没变：不做任何事。
+# 端口变了且新端口可用：重启服务让新端口生效。
+# 端口变了但新端口被占用：保持应用原样运行，把原因写入 TRIM_TEMP_LOGFILE 并以失败退出，
+#                         由应用中心把提示展示给用户（官方规范「用户可见错误」的写法）。
 
 PORT_STATE="${TRIM_PKGVAR}/.configured_port"
 LOG_FILE="${TRIM_PKGVAR}/app.log"
+PYTHON_BIN="/usr/bin/python3"
 
 log_msg() {
     mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null
     echo "$(date '+%Y-%m-%d %H:%M:%S') - [config] $1" >> "$LOG_FILE"
+}
+
+fail() {
+    log_msg "ERROR: $1"
+    # 同时写入 TRIM_TEMP_LOGFILE（官方规范的用户可见错误）和标准错误输出，
+    # 以便无论平台读取哪一个，用户都能看到原因
+    printf '%s\n' "$2" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    printf '%s\n' "$2" >&2
+    exit 1
 }
 
 NEW_PORT="${wizard_port:-}"
@@ -17,27 +30,51 @@ NEW_PORT="${wizard_port:-}"
 
 OLD_PORT=""
 [ -f "${PORT_STATE}.prev" ] && OLD_PORT="$(head -n 1 "${PORT_STATE}.prev" 2>/dev/null | tr -d '[:space:]')"
+rm -f "${PORT_STATE}.prev"
 
 log_msg "port change: '${OLD_PORT}' -> '${NEW_PORT}'"
-
-# 记录新端口，供下次比较
-mkdir -p "$(dirname "$PORT_STATE")" 2>/dev/null
-echo "$NEW_PORT" > "$PORT_STATE"
-rm -f "${PORT_STATE}.prev"
 
 if [ "$OLD_PORT" = "$NEW_PORT" ]; then
     log_msg "port unchanged, skip restart"
     exit 0
 fi
 
-# 端口变了：重启服务（main start 内部会检查端口占用，失败时写 TRIM_TEMP_LOGFILE）
+# 新端口必须是 1-65535 的整数（向导已校验，这里兜底）
+if ! printf '%s' "$NEW_PORT" | grep -Eq '^[0-9]+$' || [ "$NEW_PORT" -lt 1 ] || [ "$NEW_PORT" -gt 65535 ]; then
+    fail "invalid port '${NEW_PORT}'" "端口无效：请填写 1-65535 之间的端口号。"
+fi
+
+# 新端口被其他程序占用：不重启，保持当前运行状态，并提示用户
+if ! "$PYTHON_BIN" - "$NEW_PORT" <<'PYEOF'
+import socket, sys
+port = int(sys.argv[1])
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+try:
+    s.bind(("0.0.0.0", port))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PYEOF
+then
+    fail "port ${NEW_PORT} is already in use, keep running on ${OLD_PORT:-current port}" \
+        "端口 ${NEW_PORT} 已被其他应用占用，未能切换，应用仍在使用原来的端口。请打开 应用中心 → MooGo导航 → 应用设置 → 运行设置，换一个未被占用的端口后重新保存。"
+fi
+
+# 记录新端口，供下次比较
+mkdir -p "$(dirname "$PORT_STATE")" 2>/dev/null
+echo "$NEW_PORT" > "$PORT_STATE"
+
+# 重启服务（main start 内部还会再检查一次端口）
 MAIN="${TRIM_APPDEST}/cmd/main"
 if [ -x "$MAIN" ]; then
     log_msg "restarting with new port ${NEW_PORT}"
     "$MAIN" stop >/dev/null 2>&1
     sleep 1
-    "$MAIN" start
-    exit $?
+    if "$MAIN" start; then
+        exit 0
+    fi
+    exit 1
 fi
 
 exit 0
