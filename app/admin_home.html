@@ -1755,7 +1755,7 @@ body {padding-bottom: 40px;}
       document.getElementById('edit-remark').value = item.remark || '';
       document.getElementById('edit-visible').checked = item.visible !== false;
       var eps = item.endpoints || (item.url ? [item.url] : []);
-      document.getElementById('edit-url').value = item.url || '';
+      document.getElementById('edit-url').value = eps[0] || item.url || '';
       document.getElementById('edit-endpoints').value = eps.slice(1).join('\n');
       var iconUrl = item.icon ? (item.icon.startsWith('http') ? item.icon : API_BASE + item.icon) : null;
       resetIconState(iconUrl, item.icon_source || 'auto');

@@ -98,6 +98,18 @@ def _is_user_card(item):
     return item.get("source_type") in USER_SOURCE_TYPES
 
 
+# 扫描得到的卡片上，用户在管理页改过的字段。扫描合并时这些字段以用户为准，不再被扫描结果覆盖。
+USER_EDITABLE_FIELDS = ("name", "endpoints")
+
+
+def _user_edited(item):
+    """扫描卡片上被用户改过的字段集合（不存在的键 = 没改过，兼容旧数据）"""
+    edited = item.get("user_edited")
+    if not isinstance(edited, list):
+        return set()
+    return set(edited) & set(USER_EDITABLE_FIELDS)
+
+
 def bookmark_item_id(url):
     """书签卡片的 ID：由网址哈希生成。
 
@@ -685,11 +697,18 @@ def scan_and_merge():
                     # 地址跟随飞牛主页（端口、http/https 可能变化）
                     raw = raw_by_id[item["id"]]
                     item["url"] = raw.get("url", item.get("url"))
-                    item["endpoints"] = raw.get("endpoints") or [item["url"]]
+                    if "endpoints" in _user_edited(item):
+                        # 用户填过备用地址：地址列表整份保留，只把主地址换成跟随飞牛主页的新地址
+                        eps = list(item.get("endpoints") or [])
+                        if eps:
+                            eps[0] = item["url"]
+                            item["endpoints"] = eps
+                    else:
+                        item["endpoints"] = raw.get("endpoints") or [item["url"]]
                     item["port"] = raw.get("port", item.get("port"))
                     item["ports"] = raw.get("ports") or [item["port"]]
                     item["protocol"] = "https" if item["url"].startswith("https") else "http"
-                    if raw.get("name"):
+                    if raw.get("name") and "name" not in _user_edited(item):
                         item["name"] = raw["name"]
                     item["source_type"] = "fnos_app"
                     item["source_detail"] = raw.get("detail", item.get("source_detail", ""))
@@ -697,17 +716,19 @@ def scan_and_merge():
                     raw = raw_by_port[item["port"]]
                     # 记录旧的 source_detail，用于判断归属是否变化
                     old_source_detail = item.get("source_detail", "")
+                    edited = _user_edited(item)
                     # 更新名称：飞牛应用名称可能因识别逻辑改进而变化
-                    # （例如之前误识别为 python312，修正后应为 octop-native）
+                    # （例如之前误识别为 python312，修正后应为 octop-native）；用户改过名字的卡片不改
                     new_name = raw.get("name")
-                    if new_name:
+                    if new_name and "name" not in edited:
                         item["name"] = new_name
                     item["title"] = raw.get("title")
                     item["source_type"] = raw.get("owner_type", item.get("source_type", ""))
                     item["source_detail"] = raw.get("detail", item.get("source_detail", ""))
                     item["http_status"] = raw.get("http_status", item.get("http_status", 200))
-                    # 更新 endpoints 和 ports（合并场景可能有多个）
-                    if raw.get("endpoints"):
+                    # 更新 endpoints 和 ports（合并场景可能有多个）；
+                    # 用户填过备用地址的卡片保留用户的地址列表，扫描结果不覆盖
+                    if raw.get("endpoints") and "endpoints" not in edited:
                         item["endpoints"] = raw["endpoints"]
                     if raw.get("ports"):
                         item["ports"] = raw["ports"]
@@ -892,23 +913,40 @@ def update_item(item_id, updates):
             return False
         for item in data["items"]:
             if item["id"] == item_id:
-                # 用户自己创建的卡片：主地址跟随地址列表的第一项
-                if "endpoints" in updates and item.get("source_type") == SOURCE_MANUAL:
+                edited = _user_edited(item)
+                # 地址列表：所有卡片都先校验，主地址以用户填写的为准
+                if "endpoints" in updates:
                     eps, err = _split_endpoints(updates["endpoints"])
                     if err:
                         return "地址错误：" + err
-                    if eps[0] != item.get("url"):
+                    updates = dict(updates)
+                    updates["endpoints"] = eps
+                    if eps != (item.get("endpoints") or ([item["url"]] if item.get("url") else [])):
+                        # 用户改了地址列表（典型：给扫描到的服务加备用地址）。
+                        # 记下来，之后扫描不得覆盖，否则每次启动 / 每 12 小时自动扫描都会把它冲掉
+                        edited.add("endpoints")
+                    if item.get("source_type") == SOURCE_MANUAL:
+                        if eps[0] != item.get("url"):
+                            item["url"] = eps[0]
+                            item["port"] = _url_port(eps[0])
+                            item["protocol"] = "https" if eps[0].startswith("https") else "http"
+                            # 主地址变了：自动图标作废，稍后重新获取
+                            if item.get("icon_source") != "custom":
+                                item["icon"] = None
+                                try:
+                                    os.remove(_icon_path(item["id"]))
+                                except OSError:
+                                    pass
+                                refetch = dict(item)
+                    elif eps[0] != item.get("url"):
+                        # 扫描得到的卡片：主地址按用户填写的改，端口仍按扫描结果（离线判定靠端口匹配）
                         item["url"] = eps[0]
-                        item["port"] = _url_port(eps[0])
                         item["protocol"] = "https" if eps[0].startswith("https") else "http"
-                        # 主地址变了：自动图标作废，稍后重新获取
-                        if item.get("icon_source") != "custom":
-                            item["icon"] = None
-                            try:
-                                os.remove(_icon_path(item["id"]))
-                            except OSError:
-                                pass
-                            refetch = dict(item)
+                # 用户改了名称：扫描不再用识别出来的名字覆盖
+                if "name" in updates and updates["name"] != item.get("name"):
+                    edited.add("name")
+                if edited:
+                    item["user_edited"] = sorted(edited)
                 for key in ("name", "remark", "category", "status", "visible", "custom_order", "endpoints"):
                     if key in updates:
                         item[key] = updates[key]
